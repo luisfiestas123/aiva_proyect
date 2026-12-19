@@ -79,7 +79,24 @@
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
                 </div>
                 <p class="text-xs font-bold text-slate-800 dark:text-slate-200">Subir PDF de Carta o Fotos</p>
-                <p class="text-[10px] text-slate-400">PDF, JPG, PNG (Se enviarán por WhatsApp)</p>
+                <p class="text-[10px] text-slate-400">PDF, JPG, PNG, Excel/CSV (Se enviarán por WhatsApp o se importan)</p>
+            </div>
+
+            <!-- PLANTILLA DE IMPORTACIÓN (GUÍA) -->
+            <div class="space-y-1.5">
+                <a href="/api/v1/business/products/template" class="flex items-center justify-center gap-2 w-full px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition">
+                    ⬇ Descargar plantilla de productos (.xlsx)
+                </a>
+                <p class="text-[10px] text-slate-400">Llénala con tus productos (nombre, categoría, SKU, precio, costo, stock, etc.) y súbela arriba para importarla al catálogo.</p>
+            </div>
+
+            <!-- CARGA MASIVA DE FOTOS POR SKU -->
+            <div class="border-2 border-dashed border-slate-200 dark:border-slate-800 hover:border-emerald-500 dark:hover:border-emerald-500 rounded-xl p-4 text-center space-y-1.5 bg-slate-50 dark:bg-slate-900/50 transition">
+                <p class="text-xs font-bold text-slate-800 dark:text-slate-200">Fotos de productos (emparejar por SKU)</p>
+                <p class="text-[10px] text-slate-400">El nombre del archivo debe ser el SKU (ej: <span class="font-mono">SKU-001.jpg</span>). Se asigna al producto con ese SKU.</p>
+                <input type="file" id="sku-images-input" accept=".jpg,.jpeg,.png,.webp" multiple class="hidden" onchange="uploadImagesBySku(this.files)">
+                <button type="button" onclick="document.getElementById('sku-images-input').click()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white text-[11px] font-bold rounded-lg">Elegir imágenes</button>
+                <div id="sku-images-result" class="text-[11px] text-left mt-2"></div>
             </div>
 
             <!-- LISTA DINÁMICA DE RECURSOS ACTIVOS DE LA IA -->
@@ -164,6 +181,30 @@
 @section('scripts')
 <script>
     const activeTenantId = Number('{{ $tenantId ?? "" }}') || window.activeTenantId || 4;
+
+    // Carga masiva de fotos emparejadas por SKU (Etapa 3)
+    async function uploadImagesBySku(files) {
+        if (!files || !files.length) return;
+        const box = document.getElementById('sku-images-result');
+        box.innerHTML = '<span class="text-slate-400">Subiendo y emparejando...</span>';
+        const fd = new FormData();
+        fd.append('tenant_id', activeTenantId);
+        for (const f of files) { fd.append('images[]', f); }
+        try {
+            const res = await fetch('/api/v1/business/products/images/bulk-by-sku', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (data.status === 'SUCCESS') {
+                const m = (data.matched || []).map(x => `✅ ${x.file} → ${x.sku} (${x.name})`).join('<br>');
+                const u = (data.unmatched || []).map(x => `⚠️ ${x} — sin coincidencia`).join('<br>');
+                box.innerHTML = `<div class="text-emerald-500">${m || ''}</div><div class="text-amber-500 mt-1">${u || ''}</div>`;
+            } else {
+                box.innerHTML = '<span class="text-rose-400">Error: ' + (data.message || '') + '</span>';
+            }
+        } catch (e) {
+            box.innerHTML = '<span class="text-rose-400">Error al subir las imágenes.</span>';
+        }
+        document.getElementById('sku-images-input').value = '';
+    }
     let toastTimeout = null;
 
     document.addEventListener('DOMContentLoaded', () => {

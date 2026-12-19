@@ -569,6 +569,16 @@ class ConversationStateManager
                 'PAYMENT_METHODS_INQUIRY',
                 'GREETING',
                 'CART_RESET_INTENT',
+                // A2: nuevas intenciones que NO deben heredar una aclaración técnica pendiente
+                // (evitan el bucle de "¿para qué modelo?" ante preguntas o cambios de tema).
+                'BUSINESS_INFO',
+                'PRODUCT_PRICE_INQUIRY',
+                'CATEGORY_QUERY',
+                'CATEGORY_INQUIRY',
+                'REQUEST_MEDIA',
+                'ORDER_STATUS_INQUIRY',
+                'CART_STATUS_INQUIRY',
+                'ORDER_HISTORY_INQUIRY',
             ];
             if (in_array($currentIntent, $incompatibleIntents, true)) {
                 return null;

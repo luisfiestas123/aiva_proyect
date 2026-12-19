@@ -247,6 +247,36 @@
                     <input type="number" id="pm-stock" value="20" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl font-medium outline-none text-slate-900 dark:text-white">
                 </div>
             </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Costo (S/)</label>
+                    <input type="number" step="0.01" id="pm-cost" placeholder="Ej: 28.00" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl font-medium outline-none text-slate-900 dark:text-white">
+                    <span class="text-[10px] text-slate-400">Para contabilidad / márgenes (opcional)</span>
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Categoría</label>
+                    <input type="text" id="pm-category" placeholder="Ej: Bebidas, Repuestos, Postres..." class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl font-medium outline-none text-slate-900 dark:text-white">
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Descripción</label>
+                <textarea id="pm-desc" rows="2" placeholder="Detalle del producto o servicio." class="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl font-medium outline-none text-slate-900 dark:text-white"></textarea>
+            </div>
+            <div>
+                <label class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Imagen principal</label>
+                <input type="file" id="pm-image" accept=".jpg,.jpeg,.png,.webp" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-600 dark:text-slate-300 file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-blue-600 file:text-white file:font-bold">
+                <span class="text-[10px] text-slate-400">JPG/PNG/WEBP. Podrás agregar más imágenes a la galería luego.</span>
+            </div>
+            <!-- GALERÍA MULTI-IMAGEN (solo al editar) -->
+            <div id="pm-gallery-section" class="hidden">
+                <label class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Galería de imágenes</label>
+                <div id="pm-gallery" class="flex flex-wrap gap-2 mb-2"><span class="text-[11px] text-slate-400">Sin imágenes.</span></div>
+                <div class="flex items-center gap-2">
+                    <input type="file" id="pm-gallery-input" accept=".jpg,.jpeg,.png,.webp" multiple class="flex-1 text-[11px] text-slate-600 dark:text-slate-300 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:bg-slate-700 file:text-white file:font-bold">
+                    <button type="button" onclick="uploadGalleryImages()" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-lg whitespace-nowrap">+ Subir</button>
+                </div>
+                <span class="text-[10px] text-slate-400">La ⭐ marca la imagen principal (la que envía AIVA). 🗑 elimina.</span>
+            </div>
 
             <!-- ESPECIFICACIONES DE IA AVANZADAS -->
             <div class="p-3.5 bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/40 rounded-2xl space-y-3">
@@ -311,9 +341,80 @@
         document.getElementById('pm-adv-days').value = advDays || 0;
         document.getElementById('pm-adv-pct').value = advPct || 0;
         document.getElementById('pm-ai-notes').value = notes || '';
+        // Campos nuevos: se limpian al abrir (si se dejan vacíos, no se sobrescriben al editar).
+        document.getElementById('pm-cost').value = '';
+        document.getElementById('pm-category').value = '';
+        document.getElementById('pm-desc').value = '';
+        document.getElementById('pm-image').value = '';
 
         document.getElementById('productModalTitle').innerText = id ? '✏️ Editar Producto & Reglas IA' : '📦 Agregar Nuevo Producto & Reglas IA';
+
+        // Galería solo disponible al editar (requiere id del producto).
+        const gallerySection = document.getElementById('pm-gallery-section');
+        if (id) {
+            gallerySection.classList.remove('hidden');
+            loadGallery(id);
+        } else {
+            gallerySection.classList.add('hidden');
+            document.getElementById('pm-gallery').innerHTML = '<span class="text-[11px] text-slate-400">Sin imágenes.</span>';
+        }
+
         document.getElementById('productModal').classList.remove('hidden');
+    }
+
+    async function loadGallery(productId) {
+        const box = document.getElementById('pm-gallery');
+        try {
+            const res = await fetch(`/api/v1/catalog/products/${productId}/images`);
+            const data = await res.json();
+            const imgs = (data && data.images) ? data.images : [];
+            if (!imgs.length) {
+                box.innerHTML = '<span class="text-[11px] text-slate-400">Sin imágenes aún.</span>';
+                return;
+            }
+            box.innerHTML = imgs.map(im => {
+                const primary = (im.is_primary == 1 || im.is_primary === true);
+                return `<div class="relative group w-16 h-16 rounded-lg overflow-hidden border ${primary ? 'border-amber-400' : 'border-slate-700'}">
+                    <img src="${im.image_path}" class="w-full h-full object-cover">
+                    <button type="button" title="Marcar principal" onclick="setPrimaryImage(${productId}, ${im.id})" class="absolute top-0 left-0 bg-black/60 text-amber-300 text-[11px] px-1">${primary ? '⭐' : '☆'}</button>
+                    <button type="button" title="Eliminar" onclick="deleteGalleryImage(${productId}, ${im.id})" class="absolute top-0 right-0 bg-black/60 text-rose-300 text-[11px] px-1">🗑</button>
+                </div>`;
+            }).join('');
+        } catch (e) {
+            box.innerHTML = '<span class="text-[11px] text-rose-400">No se pudo cargar la galería.</span>';
+        }
+    }
+
+    async function uploadGalleryImages() {
+        const id = document.getElementById('pm-id').value;
+        if (!id) { showToast('Guarda el producto primero.', true); return; }
+        const input = document.getElementById('pm-gallery-input');
+        if (!input.files || !input.files.length) { showToast('Elige al menos una imagen.', true); return; }
+        const fd = new FormData();
+        for (const f of input.files) { fd.append('images[]', f); }
+        try {
+            const res = await fetch(`/api/v1/catalog/products/${id}/images`, { method: 'POST', body: fd });
+            const data = await res.json();
+            if (data.status === 'SUCCESS') { input.value = ''; showToast(data.message); loadGallery(id); }
+            else { showToast('Error: ' + data.message, true); }
+        } catch (e) { showToast('Error al subir imágenes.', true); }
+    }
+
+    async function setPrimaryImage(productId, imageId) {
+        try {
+            const res = await fetch(`/api/v1/catalog/products/${productId}/images/${imageId}/primary`, { method: 'POST' });
+            const data = await res.json();
+            if (data.status === 'SUCCESS') { loadGallery(productId); } else { showToast('Error: ' + data.message, true); }
+        } catch (e) { showToast('Error al marcar principal.', true); }
+    }
+
+    async function deleteGalleryImage(productId, imageId) {
+        if (!confirm('¿Eliminar esta imagen?')) return;
+        try {
+            const res = await fetch(`/api/v1/catalog/products/${productId}/images/${imageId}/delete`, { method: 'POST' });
+            const data = await res.json();
+            if (data.status === 'SUCCESS') { loadGallery(productId); } else { showToast('Error: ' + data.message, true); }
+        } catch (e) { showToast('Error al eliminar imagen.', true); }
     }
 
     function closeProductModal() {
@@ -323,19 +424,27 @@
     async function handleSaveProduct(e) {
         e.preventDefault();
         try {
+            const fd = new FormData();
+            fd.append('id', document.getElementById('pm-id').value);
+            fd.append('name', document.getElementById('pm-name').value);
+            fd.append('price', document.getElementById('pm-price').value);
+            fd.append('cost', document.getElementById('pm-cost').value);
+            fd.append('sku', document.getElementById('pm-sku').value);
+            fd.append('stock', document.getElementById('pm-stock').value);
+            fd.append('category', document.getElementById('pm-category').value);
+            fd.append('description', document.getElementById('pm-desc').value);
+            fd.append('advance_days', document.getElementById('pm-adv-days').value);
+            fd.append('advance_percentage', document.getElementById('pm-adv-pct').value);
+            fd.append('ai_instructions', document.getElementById('pm-ai-notes').value);
+            const imgEl = document.getElementById('pm-image');
+            if (imgEl && imgEl.files && imgEl.files[0]) {
+                fd.append('image', imgEl.files[0]);
+            }
+            const csrf = document.querySelector('meta[name="csrf-token"]');
             const res = await fetch('/api/v1/settings/products/save', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: document.getElementById('pm-id').value,
-                    name: document.getElementById('pm-name').value,
-                    price: document.getElementById('pm-price').value,
-                    sku: document.getElementById('pm-sku').value,
-                    stock: document.getElementById('pm-stock').value,
-                    advance_days: document.getElementById('pm-adv-days').value,
-                    advance_percentage: document.getElementById('pm-adv-pct').value,
-                    ai_instructions: document.getElementById('pm-ai-notes').value,
-                })
+                headers: csrf ? { 'X-CSRF-TOKEN': csrf.getAttribute('content') } : {},
+                body: fd
             });
             const data = await res.json();
             if (data.status === 'SUCCESS') {

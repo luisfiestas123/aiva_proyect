@@ -7,6 +7,7 @@ use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\AIPlaygroundController;
 use App\Http\Controllers\AuthenticationController;
 use App\Modules\Business\Controllers\BusinessKnowledgeController;
+use App\Modules\Business\Controllers\ProductImageController;
 use App\Modules\Business\Controllers\BusinessHealthController;
 use App\Modules\Messaging\Controllers\WhatsAppWebhookController;
 use App\Modules\Messaging\Controllers\TenantBrainController;
@@ -235,6 +236,10 @@ Route::middleware(['auth:web'])->group(function () {
     Route::match(['get', 'post'], '/api/v1/business/knowledge-items/{id}/reject', [BusinessKnowledgeController::class, 'rejectItem']);
     Route::post('/api/v1/business/publish-catalog', [BusinessKnowledgeController::class, 'publishCatalog']);
     Route::post('/api/v1/business/custom-ai-instructions', [BusinessKnowledgeController::class, 'saveCustomAiInstructions']);
+    // Carga masiva de imágenes emparejadas por SKU (Etapa 3)
+    Route::post('/api/v1/business/products/images/bulk-by-sku', [ProductImageController::class, 'bulkBySku']);
+    // Plantilla de importación de productos (.xlsx guía)
+    Route::get('/api/v1/business/products/template', [ProductImageController::class, 'downloadProductTemplate']);
 
     // Operations Center
     Route::get('/operations', function(\Illuminate\Http\Request $request) {
@@ -267,6 +272,9 @@ Route::middleware(['auth:web'])->group(function () {
     Route::post('/api/v1/settings/zones/save', [ConfigurationCenterController::class, 'saveZone']);
     Route::post('/api/v1/settings/ai-config', [ConfigurationCenterController::class, 'updateAiTone']);
     Route::post('/api/v1/settings/ai-tone', [ConfigurationCenterController::class, 'updateAiTone']);
+    // R4-05B: Guardado real del Motor Global de IA (proveedor + llaves). El método
+    // exige SUPERADMIN de plataforma internamente (config global, no por tenant).
+    Route::post('/api/v1/settings/ai-engine', [ConfigurationCenterController::class, 'updateAiEngine']);
     Route::post('/api/v1/settings/hours/save', [ConfigurationCenterController::class, 'saveHours']);
     Route::post('/api/v1/settings/hours', [ConfigurationCenterController::class, 'saveHours']);
     Route::post('/api/v1/settings/payments', [ConfigurationCenterController::class, 'savePayments']);
@@ -407,6 +415,12 @@ Route::middleware(['auth:web'])->group(function () {
     Route::post('/catalog/products/{id}/update', [CatalogController::class, 'update'])->name('catalog.update');
     Route::post('/catalog/products/{id}/archive', [CatalogController::class, 'archive']);
     Route::post('/catalog/products/{id}/restore', [CatalogController::class, 'restore']);
+
+    // Galería de imágenes por producto (Etapa 2) — bajo /api/v1/ (exento de CSRF)
+    Route::get('/api/v1/catalog/products/{id}/images', [ProductImageController::class, 'list']);
+    Route::post('/api/v1/catalog/products/{id}/images', [ProductImageController::class, 'upload']);
+    Route::post('/api/v1/catalog/products/{id}/images/{imageId}/primary', [ProductImageController::class, 'setPrimary']);
+    Route::post('/api/v1/catalog/products/{id}/images/{imageId}/delete', [ProductImageController::class, 'delete']);
 
     // AI Playground
     Route::get('/ai-playground', [AIPlaygroundController::class, 'index'])->name('ai.playground');

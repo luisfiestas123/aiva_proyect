@@ -267,6 +267,7 @@ class BusinessKnowledgeController extends Controller
                 'detected_category' => $item['category'] ?? 'General',
                 'detected_price' => $item['price'] ?? 0.00,
                 'detected_description' => $item['description'] ?? null,
+                'extracted_metadata' => !empty($item['attributes']) ? $item['attributes'] : null,
                 'confidence_score' => $item['confidence'] ?? 0.95,
                 'status' => 'PENDING_APPROVAL',
             ]);

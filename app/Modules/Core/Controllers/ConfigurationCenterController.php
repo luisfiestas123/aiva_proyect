@@ -69,7 +69,10 @@ class ConfigurationCenterController extends Controller
         $lifecycle = $this->lifecycleManager->getLifecycleState($tenantId);
         $health = $this->healthEngine->evaluateTenantHealth($tenantId);
 
-        return view('configuration_center', compact('tenantId', 'tab', 'profile', 'tenant', 'zones', 'products', 'sources', 'teamUsers', 'businessHours', 'rolesCatalog', 'lifecycle', 'health'));
+        // R4-05B: Config de IA resuelta por tenant (con respaldo global .env) para el panel.
+        $aiConfig = \App\Modules\AI\Services\TenantAiConfigResolver::resolve((int) $tenantId);
+
+        return view('configuration_center', compact('tenantId', 'tab', 'profile', 'tenant', 'zones', 'products', 'sources', 'teamUsers', 'businessHours', 'rolesCatalog', 'lifecycle', 'health', 'aiConfig'));
     }
 
     /**
@@ -124,73 +127,71 @@ class ConfigurationCenterController extends Controller
     public function saveProduct(Request $request)
     {
         $tenantId = (new \App\Modules\Tenant\Services\UserTenantAccessService())->requireActiveTenant();
-        $productId = $request->input('id');
-        $name = $request->input('name');
-        $price = (float) $request->input('price', 0.00);
-        $stock = (int) $request->input('stock', 10);
-        $sku = $request->input('sku');
-        $advanceDays = (int) $request->input('advance_days', 0);
-        $advancePercentage = (float) $request->input('advance_percentage', 0.00);
-        $aiInstructions = trim($request->input('ai_instructions', ''));
 
-        if (empty($name)) {
+        $name = trim((string) $request->input('name', ''));
+        if ($name === '') {
             return response()->json(['status' => 'ERROR', 'message' => 'El nombre del producto es obligatorio.'], 400);
         }
 
-        $cols = Schema::getColumnListing('products');
-
-        if ($productId) {
-            $update = ['updated_at' => now()];
-            if (in_array('name', $cols)) $update['name'] = $name;
-            if (in_array('slug', $cols)) $update['slug'] = Str::slug($name);
-            if (in_array('base_price', $cols)) $update['base_price'] = $price;
-            if (in_array('price', $cols)) $update['price'] = $price;
-            if (in_array('stock', $cols)) $update['stock'] = $stock;
-            if (!empty($sku) && in_array('sku', $cols)) $update['sku'] = $sku;
-            if (in_array('advance_days', $cols)) $update['advance_days'] = $advanceDays;
-            if (in_array('advance_percentage', $cols)) $update['advance_percentage'] = $advancePercentage;
-            if (in_array('ai_instructions', $cols)) $update['ai_instructions'] = $aiInstructions;
-
-            DB::table('products')->where('id', $productId)->where('tenant_id', $tenantId)->update($update);
-            return response()->json(['status' => 'SUCCESS', 'message' => 'Producto y reglas de IA actualizadas exitosamente.']);
-        }
-
-        // Crear producto nuevo
-        $catId = DB::table('categories')->where('tenant_id', $tenantId)->value('id');
-        if (!$catId && Schema::hasTable('categories')) {
-            $catData = [
-                'tenant_id' => $tenantId,
-                'name' => 'General',
-                'slug' => 'general',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ];
-            if (Schema::hasColumn('categories', 'uuid')) {
-                $catData['uuid'] = (string) Str::uuid();
+        // Imagen principal opcional (la galería completa se gestiona en su propio endpoint).
+        $imagePath = null;
+        if ($request->hasFile('image')) {
+            $file = $request->file('image');
+            $ext = strtolower($file->getClientOriginalExtension());
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
+                $dir = public_path("uploads/products/{$tenantId}");
+                if (!is_dir($dir)) { @mkdir($dir, 0777, true); }
+                $fname = time() . '_' . Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)) . '.' . $ext;
+                $file->move($dir, $fname);
+                $imagePath = "/uploads/products/{$tenantId}/{$fname}";
             }
-            $catId = DB::table('categories')->insertGetId($catData);
         }
 
-        $insert = [
-            'tenant_id' => $tenantId,
-            'category_id' => $catId ?? 1,
+        // Punto ÚNICO de escritura: mismo servicio que usa la importación (coherencia garantizada).
+        $data = [
+            'id' => $request->input('id'),
             'name' => $name,
-            'slug' => Str::slug($name),
-            'uuid' => (string) Str::uuid(),
-            'base_price' => $price,
-            'sku' => $sku ?: 'SKU-' . strtoupper(Str::random(6)),
-            'status' => 'ACTIVE',
-            'created_at' => now(),
-            'updated_at' => now(),
+            'category' => trim((string) $request->input('category', '')),
+            'sku' => $request->input('sku'),
+            'price' => (float) $request->input('price', 0.00),
+            'cost' => $request->input('cost', null),
+            'stock' => $request->input('stock', null),
+            'description' => $request->input('description', null),
+            'advance_days' => (int) $request->input('advance_days', 0),
+            'advance_percentage' => (float) $request->input('advance_percentage', 0.00),
+            'ai_instructions' => trim((string) $request->input('ai_instructions', '')),
         ];
-        if (in_array('stock', $cols)) $insert['stock'] = $stock;
-        if (in_array('advance_days', $cols)) $insert['advance_days'] = $advanceDays;
-        if (in_array('advance_percentage', $cols)) $insert['advance_percentage'] = $advancePercentage;
-        if (in_array('ai_instructions', $cols)) $insert['ai_instructions'] = $aiInstructions;
+        if ($imagePath !== null) {
+            $data['image_path'] = $imagePath;
+        }
 
-        DB::table('products')->insert($insert);
+        try {
+            $res = (new \App\Modules\Business\Services\ProductUpsertService())->upsert($tenantId, $data);
+        } catch (\Throwable $e) {
+            return response()->json(['status' => 'ERROR', 'message' => 'No se pudo guardar el producto: ' . $e->getMessage()], 500);
+        }
 
-        return response()->json(['status' => 'SUCCESS', 'message' => 'Producto creado con reglas de IA transaccionales.']);
+        // Si se subió imagen, registrarla en la galería product_images como principal.
+        if ($imagePath !== null && Schema::hasTable('product_images') && !empty($res['id'])) {
+            try {
+                DB::table('product_images')
+                    ->where('tenant_id', $tenantId)->where('product_id', $res['id'])
+                    ->update(['is_primary' => 0]);
+                DB::table('product_images')->insert([
+                    'tenant_id' => $tenantId,
+                    'product_id' => $res['id'],
+                    'image_path' => $imagePath,
+                    'is_primary' => 1,
+                    'position' => 0,
+                    'source' => 'MANUAL',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            } catch (\Throwable $e) {}
+        }
+
+        $msg = ($res['created'] ?? false) ? 'Producto creado exitosamente.' : 'Producto actualizado exitosamente.';
+        return response()->json(['status' => 'SUCCESS', 'message' => $msg, 'product_id' => $res['id'] ?? null]);
     }
 
     /**
@@ -438,6 +439,84 @@ class ConfigurationCenterController extends Controller
             'status' => 'SUCCESS',
             'message' => "Tono de conversación de AIVA actualizado a '{$toneName}' correctamente.",
             'ai_tone' => $aiTone
+        ]);
+    }
+
+    /**
+     * API JSON: Guardar y aplicar el Motor de IA DEL NEGOCIO (proveedor + llaves + modelo).
+     * R4-05B (híbrido): se guarda POR TENANT en business_settings.preferences['ai'].
+     * Lo ejecuta el dueño/administrador del negocio (permiso MANAGE_SETTINGS). Si el negocio
+     * no define algún valor, el runtime usa el valor global del .env como respaldo.
+     */
+    public function updateAiEngine(Request $request)
+    {
+        $tenantId = app(\App\Modules\Tenant\Services\UserTenantAccessService::class)
+            ->requireActiveTenant($request->input('tenant_id') ? (int) $request->input('tenant_id') : null);
+
+        // Autorización: solo OWNER/ADMIN del negocio (permiso MANAGE_SETTINGS).
+        $user = \Illuminate\Support\Facades\Auth::user();
+        if (!$user || !app(\App\Core\Services\PermissionService::class)
+                ->userCan($user, \App\Core\Enums\Permission\BusinessPermission::MANAGE_SETTINGS)) {
+            return response()->json([
+                'status' => 'ERROR',
+                'message' => 'No tienes permisos para configurar el motor de IA de este negocio.',
+            ], 403);
+        }
+
+        $provider = strtoupper(trim((string) $request->input('ai_provider', 'GROQ')));
+        $allowed = ['GROQ', 'OPENAI', 'GEMINI', 'OLLAMA', 'DEEPSEEK', 'OPENROUTER'];
+        if (!in_array($provider, $allowed, true)) {
+            return response()->json(['status' => 'ERROR', 'message' => 'Proveedor de IA no reconocido.'], 422);
+        }
+
+        // Cargar preferencias actuales del negocio y fusionar la sección 'ai'.
+        $current = DB::table('business_settings')->where('tenant_id', $tenantId)->first();
+        $prefs = [];
+        if ($current && !empty($current->preferences)) {
+            $decoded = json_decode($current->preferences, true);
+            if (is_array($decoded)) {
+                $prefs = $decoded;
+            }
+        }
+        $ai = $prefs['ai'] ?? [];
+        $ai['provider'] = $provider;
+
+        // Llaves/valores: solo se guardan si vienen con contenido (vacío NO borra lo existente).
+        $put = function (string $group, string $field, $value) use (&$ai) {
+            $v = trim((string) $value);
+            if ($v !== '') {
+                $ai[$group][$field] = $v;
+            }
+        };
+        $put('groq', 'key', $request->input('groq_api_key', ''));
+        $put('openai', 'key', $request->input('openai_api_key', ''));
+        $put('gemini', 'key', $request->input('gemini_api_key', ''));
+        $put('openrouter', 'key', $request->input('openrouter_api_key', ''));
+        $put('ollama', 'url', $request->input('ollama_base_url', ''));
+        $put('openrouter', 'model', $request->input('openrouter_model', ''));
+        $put('deepseek', 'key', $request->input('deepseek_api_key', ''));
+
+        $prefs['ai'] = $ai;
+        $payload = json_encode($prefs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+        if ($current) {
+            DB::table('business_settings')->where('tenant_id', $tenantId)
+                ->update(['preferences' => $payload, 'updated_at' => now()]);
+        } else {
+            $tenantName = DB::table('tenants')->where('id', $tenantId)->value('name') ?? 'Negocio';
+            DB::table('business_settings')->insert([
+                'tenant_id' => $tenantId,
+                'business_name' => $tenantName,
+                'preferences' => $payload,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'SUCCESS',
+            'message' => "Motor de IA del negocio actualizado. Proveedor activo: {$provider}.",
+            'provider' => $provider,
         ]);
     }
 

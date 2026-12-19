@@ -48,6 +48,9 @@ class AIPlaygroundController extends Controller
             'OLLAMA_BASE_URL' => 'aiva.ai.ollama.url',
             'OLLAMA_MODEL' => 'aiva.ai.ollama.model',
             'DEEPSEEK_API_KEY' => 'aiva.ai.deepseek.key',
+            'OPENROUTER_API_KEY' => 'aiva.ai.openrouter.key',
+            'OPENROUTER_MODEL' => 'aiva.ai.openrouter.model',
+            'OPENROUTER_BASE_URL' => 'aiva.ai.openrouter.base_url',
         ];
 
         if (isset($configKeyMap[$key]) && !empty(config($configKeyMap[$key]))) {
@@ -188,11 +191,44 @@ REGLAS OBLIGATORIAS:
         }
         $messagesPayload[] = ['role' => 'user', 'content' => $userMessage];
 
-        $provider = strtoupper($this->getEnvValue('AI_PROVIDER') ?: 'GROQ');
-        $groqKey = $this->getEnvValue('GROQ_API_KEY');
-        $openAiKey = $this->getEnvValue('OPENAI_API_KEY');
-        $ollamaUrl = $this->getEnvValue('OLLAMA_BASE_URL') ?: 'http://127.0.0.1:11434';
-        $ollamaModel = $this->getEnvValue('OLLAMA_MODEL') ?: 'llama3.2';
+        // Configuración HÍBRIDA por tenant (con respaldo global .env).
+        $aiCfg = \App\Modules\AI\Services\TenantAiConfigResolver::resolve((int) $tenantId);
+        $provider = $aiCfg['provider'] ?: 'GROQ';
+        $groqKey = $aiCfg['groq_key'];
+        $openAiKey = $aiCfg['openai_key'];
+        $ollamaUrl = $aiCfg['ollama_url'] ?: 'http://127.0.0.1:11434';
+        $ollamaModel = $aiCfg['ollama_model'] ?: 'llama3.2';
+
+        // 0. INTENTO OPENROUTER (compatible con API OpenAI) — si es el proveedor activo
+        $openRouterKey = $aiCfg['openrouter_key'];
+        if (!empty($openRouterKey) && $provider === 'OPENROUTER') {
+            $orModel = $aiCfg['openrouter_model'] ?: 'openai/gpt-4o-mini';
+            $orBase = $aiCfg['openrouter_base'] ?: 'https://openrouter.ai/api/v1';
+            try {
+                $res = Http::withHeaders([
+                    'Authorization' => "Bearer {$openRouterKey}",
+                    'Content-Type' => 'application/json',
+                ])->timeout(12)->post(rtrim($orBase, '/') . '/chat/completions', [
+                    'model' => $orModel,
+                    'messages' => $messagesPayload,
+                    'temperature' => 0.7,
+                ]);
+
+                if ($res->successful()) {
+                    $aiReply = $res->json('choices.0.message.content');
+                    if (!empty($aiReply)) {
+                        return response()->json([
+                            'response' => $aiReply,
+                            'reply_text' => $aiReply,
+                            'provider' => "OpenRouter ({$orModel})",
+                            'latency_ms' => (int) round((microtime(true) - $startTime) * 1000),
+                            'trigger_sound' => $triggerSound,
+                            'attention_code' => $attentionCode,
+                        ]);
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
 
         // 1. INTENTO GROQ CLOUD LPU (REAL LIVE LLM CON HISTORIAL)
         if (!empty($groqKey) && ($provider === 'GROQ' || empty($openAiKey))) {

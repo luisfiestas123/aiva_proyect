@@ -18,6 +18,14 @@ return [
             'key' => env('OPENAI_API_KEY'),
             'model' => env('OPENAI_MODEL', 'gpt-4o-mini'),
         ],
+        // OpenRouter: compatible con la API de OpenAI. Permite usar cualquier modelo
+        // del catálogo de OpenRouter definiendo OPENROUTER_MODEL (ej. "openai/gpt-4o",
+        // "anthropic/claude-3.5-sonnet", "google/gemini-flash-1.5", etc.).
+        'openrouter' => [
+            'key' => env('OPENROUTER_API_KEY'),
+            'model' => env('OPENROUTER_MODEL', 'openai/gpt-4o-mini'),
+            'base_url' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
+        ],
         'gemini' => [
             'key' => env('GEMINI_API_KEY'),
             'model' => env('GEMINI_MODEL', 'gemini-1.5-flash'),

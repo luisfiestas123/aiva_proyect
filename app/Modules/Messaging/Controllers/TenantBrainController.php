@@ -323,7 +323,8 @@ class TenantBrainController extends Controller
             "11. PROHIBICIÓN STRICTA DE VERIFICACIÓN FALSA DE PAGO: NUNCA des por verificado, aceptado o aprobado un pago si el cliente NO ha adjuntado una FOTO O CAPTURA DE PANTALLA real en ese mensaje. Si el cliente escribe únicamente texto diciendo 'Quiero que valides mi pago', 'Ya yapeé', 'Revisa mi pago' o 'Valídalo' SIN adjuntar una foto o imagen, responde OBLIGATORIAMENTE: 'Por favor, envía la captura o foto de tu comprobante de Yape o Plin por este chat para poder verificarlo de inmediato e iniciar la preparación.'",
             "12. PROHIBICIÓN STRICTA DE CIERRE DE VENTA PREMATURO O REGISTRO FALSO: NUNCA des por cerrado un pedido ni solicites la transferencia/comprobante de pago a menos que el cliente haya especificado explícitamente qué producto y cuántas unidades desea comprar (ejemplo: 'Quiero 1 pollo a la brasa' o '1 producto del menú'). Si el cliente solo envía un saludo, pregunta general o comentario suelto (ejemplo: 'Buen día', 'Por la tarde por favor', 'Hola'), pregúntale amablemente en qué producto o servicio específico está interesado antes de hablar de entregas o pagos.",
             "13. REGLA DE NATURALIDAD HUMANA Y USO DEL NOMBRE: Habla como una persona real en un chat de WhatsApp (cercano, empático, conciso y fluido). NUNCA repitas el nombre de la empresa ni del cliente en cada mensaje (ejemplo: NUNCA digas '¡Claro, " . $businessName . "!' ni repitas el nombre de forma mecánica en cada frase). Usa el nombre del cliente ÚNICAMENTE al saludar o de forma muy esporádica si la oración lo requiere naturalmente, evitando cualquier patrón mecánico o robótico.",
-            "14. REGLA DE DIRECCIÓN Y ZONA DE REPARTO: Si el cliente NO ha indicado explícitamente su distrito, zona o dirección de envío en la conversación (ej: 'envíenlo a Miraflores' o 'vivo en Surco'), NUNCA inventes, asumas o selecciones una zona por defecto (como Ñaña, Chaclacayo, etc.). En ese caso, responde cotizando únicamente el valor de los productos y pregunta amablemente: '¿A qué distrito o dirección te gustaría que enviemos tu pedido?' para calcular el delivery exacto."
+            "14. REGLA DE DIRECCIÓN Y ZONA DE REPARTO: Si el cliente NO ha indicado explícitamente su distrito, zona o dirección de envío en la conversación (ej: 'envíenlo a Miraflores' o 'vivo en Surco'), NUNCA inventes, asumas o selecciones una zona por defecto (como Ñaña, Chaclacayo, etc.). En ese caso, responde cotizando únicamente el valor de los productos y pregunta amablemente: '¿A qué distrito o dirección te gustaría que enviemos tu pedido?' para calcular el delivery exacto.",
+            "15. REGLA DE FOTOS/IMÁGENES DE PRODUCTOS: NUNCA simules ni describas una imagen con texto entre corchetes o asteriscos (ejemplos PROHIBIDOS: '[Imagen de referencia]', '[Foto del producto]', '*(imagen del carenado)*'). NO adjuntas fotos de productos individuales por este medio. Si el cliente pide la foto o imagen de un producto específico, ofrécele amablemente revisar el catálogo virtual o la carta oficial si están disponibles, o indícale que un asesor se la enviará en breve. NUNCA inventes un enlace ni des por enviada una imagen que no existe."
         ];
 
         if (!empty($customSection)) {
@@ -1698,26 +1699,35 @@ class TenantBrainController extends Controller
             ];
         }
 
-        // 5. Ejecutar IA (Groq LPU o OpenAI según la API Key configurada)
-        $groqApiKey = trim(env('GROQ_API_KEY', ''));
-        $openAiApiKey = trim(env('OPENAI_API_KEY', ''));
-        
+        // 5. Ejecutar IA — configuración HÍBRIDA por tenant (con respaldo global .env).
+        $aiCfg = \App\Modules\AI\Services\TenantAiConfigResolver::resolve((int) $tenantId);
+        $aiProvider = $aiCfg['provider'];
+        $groqApiKey = trim($aiCfg['groq_key']);
+        $openAiApiKey = trim($aiCfg['openai_key']);
+        $openRouterKey = trim($aiCfg['openrouter_key']);
+
         $aiReply = "Entendido. ¿En qué más te puedo ayudar?";
         $usedModel = 'fallback-static';
         $tokensInput = 0;
         $tokensOutput = 0;
 
-        // Determinar endpoint y llave de API
-        $apiKey = !empty($groqApiKey) ? $groqApiKey : $openAiApiKey;
+        // Determinar endpoint, llave y modelos. OpenRouter es compatible con la API de OpenAI.
         $isSim = $request->header('X-Simulation') || $request->attributes->get('is_simulation');
 
-        if (!empty($apiKey) && !$isSim) {
-            $isGroqKey = str_starts_with($apiKey, 'gsk_');
+        if ($aiProvider === 'OPENROUTER' && !empty($openRouterKey)) {
+            $apiKey = $openRouterKey;
+            $endpoint = rtrim($aiCfg['openrouter_base'], '/') . '/chat/completions';
+            $models = [ $aiCfg['openrouter_model'] ];
+        } else {
+            $apiKey = !empty($groqApiKey) ? $groqApiKey : $openAiApiKey;
+            $isGroqKey = str_starts_with((string) $apiKey, 'gsk_');
             $endpoint = $isGroqKey ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions';
-            $models = $isGroqKey 
-                ? ['openai/gpt-oss-120b', 'llama-3.1-8b-instant', 'gemma2-9b-it'] 
+            $models = $isGroqKey
+                ? ['openai/gpt-oss-120b', 'llama-3.1-8b-instant', 'gemma2-9b-it']
                 : ['gpt-4o-mini', 'gpt-3.5-turbo'];
+        }
 
+        if (!empty($apiKey) && !$isSim) {
             foreach ($models as $modelId) {
                 try {
                     $response = Http::withHeaders([
@@ -1863,6 +1873,10 @@ class TenantBrainController extends Controller
         // Limpiar sintaxis de markdown o rutas locales internas del mensaje antes de persistir
         $aiReply = preg_replace('#!\[[^\]]*\]\([^)]*\)#', '', $aiReply);
         $aiReply = preg_replace('#\*\([^)]+\)\*#', '', $aiReply);
+        // B2: Eliminar marcadores de imagen simulados por el LLM (ej: "[Imagen de referencia]", "[Foto del producto]")
+        $aiReply = preg_replace('/\[\s*(?:imagen|img|image|foto|photo|picture)\b[^\]]*\]/iu', '', $aiReply);
+        $aiReply = preg_replace('/\(\s*(?:imagen|foto|photo|image)\b[^)]*\)/iu', '', $aiReply);
+        $aiReply = trim(preg_replace('/[ \t]{2,}/', ' ', $aiReply));
         // Limpiar únicamente URLs locales de uploads (ej: http://.../uploads/...) para no duplicar si se envía como media
         $aiReply = preg_replace('#https?://[^\s]+/uploads/[^\s]+#', '', $aiReply);
         $aiReply = trim(str_replace(['Carta en imagen:', 'Carta / Menú Oficial:', 'enlace oficial:', '  '], ' ', $aiReply));

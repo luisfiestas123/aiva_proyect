@@ -376,44 +376,72 @@
                     <div class="flex items-center justify-between">
                         <div class="flex items-center space-x-2">
                             <span class="px-2.5 py-0.5 bg-emerald-500/20 text-emerald-400 font-extrabold text-[10px] rounded-full border border-emerald-500/30">
-                                👑 SUPER ADMIN EXCLUSIVO
+                                ⚙️ CONFIGURACIÓN DEL NEGOCIO
                             </span>
-                            <h3 class="font-extrabold text-sm text-white">Configuración Global de Motores & Gateway de IA</h3>
+                            <h3 class="font-extrabold text-sm text-white">Motor de IA del Negocio</h3>
                         </div>
                         <span class="text-[11px] font-mono font-bold text-slate-400">Sin tocar código</span>
                     </div>
-                    <p class="text-slate-300 text-[11px]">Selecciona y conmuta en tiempo real el proveedor principal de Inteligencia Artificial para el SaaS. Si un proveedor cae, puedes cambiar de motor de forma inmediata.</p>
+                    <p class="text-slate-300 text-[11px]">Selecciona el proveedor de IA de tu negocio y configura su llave y modelo. La configuración es exclusiva de este negocio; si no defines una llave propia, se usa la configuración global de la plataforma.</p>
                     
                     <form onsubmit="handleSaveAiConfig(event)" class="space-y-4">
                         <div>
                             <label class="block font-bold text-slate-200 mb-1.5">Proveedor de IA Principal (Active Provider)</label>
-                            <select id="sa-provider" class="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl font-bold text-emerald-400 focus:ring-2 focus:ring-emerald-500 outline-none">
-                                <option value="GROQ" selected>GROQ Cloud LPU (Ultra-Rápido ~180ms - Recomendado)</option>
-                                <option value="OPENAI">OpenAI (gpt-4o-mini)</option>
-                                <option value="GEMINI">Google Gemini (Gemini 1.5 Flash)</option>
-                                <option value="OLLAMA">Ollama Local (Local Llama 3.2 Offline)</option>
-                                <option value="DEEPSEEK">DeepSeek AI Cloud</option>
+                            @php $activeProvider = strtoupper($aiConfig['provider'] ?? 'GROQ'); @endphp
+                            <select id="sa-provider" onchange="syncAiProviderFields()" class="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl font-bold text-emerald-400 focus:ring-2 focus:ring-emerald-500 outline-none">
+                                <option value="GROQ" {{ $activeProvider === 'GROQ' ? 'selected' : '' }}>GROQ Cloud LPU (Ultra-Rápido ~180ms - Recomendado)</option>
+                                <option value="OPENROUTER" {{ $activeProvider === 'OPENROUTER' ? 'selected' : '' }}>OpenRouter (cualquier modelo del catálogo)</option>
+                                <option value="OPENAI" {{ $activeProvider === 'OPENAI' ? 'selected' : '' }}>OpenAI (gpt-4o-mini)</option>
+                                <option value="GEMINI" {{ $activeProvider === 'GEMINI' ? 'selected' : '' }}>Google Gemini (Gemini 1.5 Flash)</option>
+                                <option value="OLLAMA" {{ $activeProvider === 'OLLAMA' ? 'selected' : '' }}>Ollama Local (Local Llama 3.2 Offline)</option>
+                                <option value="DEEPSEEK" {{ $activeProvider === 'DEEPSEEK' ? 'selected' : '' }}>DeepSeek AI Cloud</option>
                             </select>
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-                            <div>
+                            <div data-ai-field="GROQ">
                                 <label class="block font-bold text-slate-300 mb-1">GROQ API Key</label>
-                                <input type="password" id="sa-groq-key" value="{{ env('GROQ_API_KEY') }}" placeholder="gsk_..." class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl font-mono text-slate-200">
+                                <input type="password" id="sa-groq-key" value="{{ $aiConfig['groq_key'] ?? '' }}" placeholder="gsk_..." class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl font-mono text-slate-200">
                             </div>
-                            <div>
+                            <div data-ai-field="OPENAI">
                                 <label class="block font-bold text-slate-300 mb-1">OpenAI API Key</label>
-                                <input type="password" id="sa-openai-key" value="{{ env('OPENAI_API_KEY') }}" placeholder="sk-proj-..." class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl font-mono text-slate-200">
+                                <input type="password" id="sa-openai-key" value="{{ $aiConfig['openai_key'] ?? '' }}" placeholder="sk-proj-..." class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl font-mono text-slate-200">
                             </div>
-                            <div>
+                            <div data-ai-field="GEMINI">
                                 <label class="block font-bold text-slate-300 mb-1">Gemini API Key</label>
-                                <input type="password" id="sa-gemini-key" value="{{ env('GEMINI_API_KEY') }}" placeholder="AIzaSy..." class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl font-mono text-slate-200">
+                                <input type="password" id="sa-gemini-key" value="{{ $aiConfig['gemini_key'] ?? '' }}" placeholder="AIzaSy..." class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl font-mono text-slate-200">
                             </div>
-                            <div>
+                            <div data-ai-field="OLLAMA">
                                 <label class="block font-bold text-slate-300 mb-1">Ollama URL Local</label>
-                                <input type="text" id="sa-ollama-url" value="{{ env('OLLAMA_BASE_URL', 'http://127.0.0.1:11434') }}" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl font-mono text-slate-200">
+                                <input type="text" id="sa-ollama-url" value="{{ $aiConfig['ollama_url'] ?? 'http://127.0.0.1:11434' }}" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl font-mono text-slate-200">
+                            </div>
+                            <div data-ai-field="OPENROUTER">
+                                <label class="block font-bold text-slate-300 mb-1">OpenRouter API Key</label>
+                                <input type="password" id="sa-openrouter-key" value="{{ $aiConfig['openrouter_key'] ?? '' }}" placeholder="sk-or-v1-..." class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl font-mono text-slate-200">
+                            </div>
+                            <div data-ai-field="OPENROUTER">
+                                <label class="block font-bold text-slate-300 mb-1">OpenRouter Modelo</label>
+                                <input type="text" id="sa-openrouter-model" value="{{ $aiConfig['openrouter_model'] ?? 'openai/gpt-4o-mini' }}" placeholder="ej. anthropic/claude-3.5-sonnet" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl font-mono text-slate-200">
+                            </div>
+                            <div data-ai-field="DEEPSEEK" class="md:col-span-2">
+                                <label class="block font-bold text-slate-300 mb-1">DeepSeek API Key</label>
+                                <input type="password" id="sa-deepseek-key" value="{{ $aiConfig['deepseek_key'] ?? '' }}" placeholder="sk-..." class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl font-mono text-slate-200">
                             </div>
                         </div>
+
+                        <script>
+                            // Muestra únicamente los campos del proveedor de IA seleccionado.
+                            function syncAiProviderFields() {
+                                var sel = document.getElementById('sa-provider');
+                                if (!sel) return;
+                                var active = sel.value;
+                                document.querySelectorAll('[data-ai-field]').forEach(function (el) {
+                                    el.style.display = (el.getAttribute('data-ai-field') === active) ? '' : 'none';
+                                });
+                            }
+                            document.addEventListener('DOMContentLoaded', syncAiProviderFields);
+                            syncAiProviderFields();
+                        </script>
 
                         <div class="pt-3 flex justify-end">
                             <button type="submit" class="px-6 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black rounded-xl shadow-lg transition flex items-center gap-2">
@@ -956,7 +984,7 @@
     async function handleSaveAiConfig(e) {
         e.preventDefault();
         try {
-            const res = await fetch('/api/v1/settings/ai-config', {
+            const res = await fetch('/api/v1/settings/ai-engine', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -968,6 +996,9 @@
                     openai_api_key: document.getElementById('sa-openai-key').value,
                     gemini_api_key: document.getElementById('sa-gemini-key').value,
                     ollama_base_url: document.getElementById('sa-ollama-url').value,
+                    openrouter_api_key: document.getElementById('sa-openrouter-key').value,
+                    openrouter_model: document.getElementById('sa-openrouter-model').value,
+                    deepseek_api_key: document.getElementById('sa-deepseek-key').value,
                 })
             });
             const data = await res.json();

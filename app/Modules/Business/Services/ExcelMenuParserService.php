@@ -187,32 +187,92 @@ class ExcelMenuParserService
             'description' => null,
         ];
 
-        for ($r = 0; $r < min(5, count($rows)); $r++) {
-            $rowCandidate = $rows[$r];
-            $tempMap = ['name' => null, 'category' => null, 'price' => null, 'description' => null];
-            $matches = 0;
+        // Mapeo por PRIORIDAD (no por "último que coincide"): cada columna recibe un
+        // puntaje por campo y se elige la mejor columna por campo. Esto evita que
+        // "VALOR STOCK (S/)" (vacía) sea tomada como precio en vez de "PRECIO (S/)",
+        // o que "TIPO / PRESENTACIÓN" pise a "CATEGORÍA".
+        $scoreHeader = function (string $h): array {
+            $s = [];
+            $isStockCol = (bool) preg_match('/\bstock\b|existencia|inventario|cantidad/i', $h);
 
-            foreach ($rowCandidate as $idx => $cell) {
+            // Precio de VENTA (nunca una columna de stock/inventario)
+            if (!$isStockCol) {
+                if (preg_match('/\bprecio\b/i', $h))      $s['price'] = max($s['price'] ?? 0, 10);
+                if (preg_match('/\bp\.?v\.?p\b/i', $h))   $s['price'] = max($s['price'] ?? 0, 9);
+                if (preg_match('/\bcosto\b/i', $h))       $s['price'] = max($s['price'] ?? 0, 8);
+                if (preg_match('/\bimporte\b/i', $h))     $s['price'] = max($s['price'] ?? 0, 7);
+                if (preg_match('/\bvalor\b/i', $h))       $s['price'] = max($s['price'] ?? 0, 4);
+                if (preg_match('#\bs\/#i', $h))           $s['price'] = max($s['price'] ?? 0, 2);
+            }
+
+            if (preg_match('/\b(producto|nombre|platillo)\b/i', $h)) $s['name'] = max($s['name'] ?? 0, 10);
+            if (preg_match('/\b(plato|articulo)\b/i', $h))          $s['name'] = max($s['name'] ?? 0, 8);
+            if (preg_match('/\bitem\b/i', $h))                      $s['name'] = max($s['name'] ?? 0, 6);
+
+            if (preg_match('/\bcategoria\b/i', $h))      $s['category'] = max($s['category'] ?? 0, 10);
+            if (preg_match('/\bseccion\b/i', $h))        $s['category'] = max($s['category'] ?? 0, 7);
+            if (preg_match('/\b(grupo|linea)\b/i', $h))  $s['category'] = max($s['category'] ?? 0, 6);
+            if (preg_match('/\btipo\b/i', $h))           $s['category'] = max($s['category'] ?? 0, 4);
+
+            if (preg_match('/\bdescripcion\b/i', $h))            $s['description'] = max($s['description'] ?? 0, 10);
+            if (preg_match('/\b(detalle|ingredientes)\b/i', $h)) $s['description'] = max($s['description'] ?? 0, 8);
+            if (preg_match('/\bnotas\b/i', $h))                  $s['description'] = max($s['description'] ?? 0, 6);
+
+            return $s;
+        };
+
+        for ($r = 0; $r < min(5, count($rows)); $r++) {
+            $best = ['name' => null, 'category' => null, 'price' => null, 'description' => null];
+            $bestScore = ['name' => 0, 'category' => 0, 'price' => 0, 'description' => 0];
+
+            foreach ($rows[$r] as $idx => $cell) {
                 $hNorm = \Illuminate\Support\Str::ascii(strtolower(trim((string)$cell)));
-                if (preg_match('/\b(nombre|producto|plato|item|articulo|platillo)\b/i', $hNorm)) {
-                    $tempMap['name'] = $idx;
-                    $matches++;
-                } elseif (preg_match('/\b(categoria|seccion|tipo|grupo)\b/i', $hNorm)) {
-                    $tempMap['category'] = $idx;
-                    $matches++;
-                } elseif (preg_match('/\b(precio|costo|p\.?v\.?p?|valor|importe|s\/)\b/i', $hNorm)) {
-                    $tempMap['price'] = $idx;
-                    $matches++;
-                } elseif (preg_match('/\b(descripcion|detalle|ingredientes|notas)\b/i', $hNorm)) {
-                    $tempMap['description'] = $idx;
-                    $matches++;
+                if ($hNorm === '') {
+                    continue;
+                }
+                foreach ($scoreHeader($hNorm) as $field => $score) {
+                    if ($score > $bestScore[$field]) {
+                        $bestScore[$field] = $score;
+                        $best[$field] = $idx;
+                    }
                 }
             }
 
-            if ($matches >= 2 && ($tempMap['name'] !== null || $tempMap['price'] !== null)) {
+            $fieldsFound = count(array_filter($best, fn ($v) => $v !== null));
+            if ($fieldsFound >= 2 && ($best['name'] !== null || $best['price'] !== null)) {
                 $headerRowIdx = $r;
-                $colMap = $tempMap;
+                $colMap = $best;
                 break;
+            }
+        }
+
+        // C2: columnas de atributos ricos (SKU, marca, modelo, compatibilidad, etc.) para
+        // no perder datos clave de rubros como autopartes. No reutiliza columnas ya
+        // asignadas a name/category/price/description.
+        $attrMap = [];
+        if ($headerRowIdx !== null) {
+            $used = [$colMap['name'], $colMap['category'], $colMap['price'], $colMap['description']];
+            $attrDefs = [
+                'sku'           => '/\b(sku|codigo|cod)\b/i',
+                'brand'         => '/\bmarca\b/i',
+                'model'         => '/\bmodelo\b/i',
+                'compatibility' => '/\b(compatibil|anio|ano|year)\b/i',
+                'presentation'  => '/\b(presentacion|tipo)\b/i',
+                'material'      => '/\bmaterial\b/i',
+                'color'         => '/\bcolor\b/i',
+                'stock'         => '/\bstock\b|existencia|cantidad/i',
+                'cost'          => '/\bcosto\b|\bcoste\b/i',
+            ];
+            foreach ($rows[$headerRowIdx] as $idx => $cell) {
+                $hNorm = \Illuminate\Support\Str::ascii(strtolower(trim((string)$cell)));
+                if ($hNorm === '') {
+                    continue;
+                }
+                foreach ($attrDefs as $attr => $re) {
+                    if (!isset($attrMap[$attr]) && !in_array($idx, $used, true) && preg_match($re, $hNorm)) {
+                        $attrMap[$attr] = $idx;
+                    }
+                }
             }
         }
 
@@ -245,6 +305,18 @@ class ExcelMenuParserService
 
                 $priceClean = $this->cleanPrice((string)$priceRaw);
 
+                $attrs = [];
+                foreach ($attrMap as $attr => $ci) {
+                    $av = trim((string)($row[$ci] ?? ''));
+                    if ($av !== '') {
+                        $attrs[$attr] = $av;
+                    }
+                }
+                // El costo se normaliza a número para contabilidad / márgenes.
+                if (isset($attrs['cost'])) {
+                    $attrs['cost'] = $this->cleanPrice((string)$attrs['cost']);
+                }
+
                 $normName = \Illuminate\Support\Str::ascii(strtolower($name));
                 if (!empty($name) && !preg_match('/^(?:producto|nombre|plato|categoria|total)\b/i', $normName)) {
                     $items[] = [
@@ -253,6 +325,7 @@ class ExcelMenuParserService
                         'price' => $priceClean,
                         'description' => $desc,
                         'confidence' => 0.98,
+                        'attributes' => $attrs,
                     ];
                 }
                 continue;

@@ -52,76 +52,28 @@ class KnowledgeApprovalService
      */
     public function syncItemToProductsCatalog(int $tenantId, KnowledgeItem $item): void
     {
-        $catId = null;
-        if (!empty($item->detected_category) && \Illuminate\Support\Facades\Schema::hasTable('categories')) {
-            $catCols = \Illuminate\Support\Facades\Schema::getColumnListing('categories');
-            $category = \Illuminate\Support\Facades\DB::table('categories')
-                ->where('tenant_id', $tenantId)
-                ->where('name', $item->detected_category)
-                ->first();
+        $meta = is_array($item->extracted_metadata) ? $item->extracted_metadata : [];
 
-            if (!$category) {
-                $catData = [
-                    'tenant_id' => $tenantId,
-                    'name' => $item->detected_category,
-                    'slug' => \Illuminate\Support\Str::slug($item->detected_category) . '-' . \Illuminate\Support\Str::random(4),
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ];
-                if (in_array('uuid', $catCols)) {
-                    $catData['uuid'] = (string) \Illuminate\Support\Str::uuid();
-                }
-                $catId = \Illuminate\Support\Facades\DB::table('categories')->insertGetId($catData);
-            } else {
-                $catId = $category->id;
-            }
-        }
+        // Compatibilidad (años/modelos) se guarda como lista.
+        $compatibility = !empty($meta['compatibility']) ? [$meta['compatibility']] : null;
 
-        $price = (float)($item->detected_price ?? 0.0);
-        $sku = 'SKU-' . strtoupper(\Illuminate\Support\Str::random(6));
+        // Atributos ricos genéricos (sin asumir rubro del negocio).
+        $attrOnly = array_intersect_key($meta, array_flip(['brand', 'model', 'material', 'color', 'presentation']));
 
-        if (\Illuminate\Support\Facades\Schema::hasTable('products')) {
-            $prodCols = \Illuminate\Support\Facades\Schema::getColumnListing('products');
-            $updateData = [
-                'updated_at' => now(),
-            ];
+        $data = [
+            'name' => $item->detected_name,
+            'category' => (string)($item->detected_category ?? ''),
+            'sku' => (string)($meta['sku'] ?? ''),
+            'price' => (float)($item->detected_price ?? 0.0),
+            'cost' => $meta['cost'] ?? null,
+            'stock' => $meta['stock'] ?? ($item->detected_stock ?? null),
+            'description' => $item->detected_description ?? 'Producto oficial importado.',
+            'compatibility' => $compatibility,
+            'attributes' => !empty($attrOnly) ? $attrOnly : null,
+        ];
 
-            if (in_array('uuid', $prodCols)) $updateData['uuid'] = (string) \Illuminate\Support\Str::uuid();
-            if (in_array('slug', $prodCols)) $updateData['slug'] = \Illuminate\Support\Str::slug($item->detected_name) . '-' . \Illuminate\Support\Str::random(4);
-            if (in_array('description', $prodCols)) $updateData['description'] = $item->detected_description ?? 'Producto oficial importado desde carta.';
-            if (in_array('base_price', $prodCols)) $updateData['base_price'] = $price;
-            if (in_array('price', $prodCols)) $updateData['price'] = $price;
-            // AG-46: Invariante Constitucional de Stock (NULL cuando no hay evidencia, UNKNOWN status)
-            $rawStock = $item->detected_stock ?? null;
-            $invDto = \App\Modules\Business\DTOs\InventoryDTO::fromRaw($rawStock);
-
-            if (in_array('stock', $prodCols)) $updateData['stock'] = $invDto->stock;
-            if (in_array('stock_status', $prodCols)) $updateData['stock_status'] = $invDto->stockStatus;
-            if (in_array('current_stock', $prodCols)) $updateData['current_stock'] = $invDto->stock;
-            if (in_array('quantity', $prodCols)) $updateData['quantity'] = $invDto->stock;
-            if (in_array('calculated_stock', $prodCols)) $updateData['calculated_stock'] = $invDto->stock;
-            if (in_array('status', $prodCols)) $updateData['status'] = 'ACTIVE';
-            if (in_array('is_available', $prodCols)) $updateData['is_available'] = 1;
-            if (in_array('product_type', $prodCols)) $updateData['product_type'] = 'PRODUCT';
-            if (in_array('sku', $prodCols)) $updateData['sku'] = $sku;
-            if (in_array('category_id', $prodCols) && $catId !== null) $updateData['category_id'] = $catId;
-
-            $existing = \Illuminate\Support\Facades\DB::table('products')
-                ->where('tenant_id', $tenantId)
-                ->where('name', $item->detected_name)
-                ->first();
-
-            if ($existing) {
-                \Illuminate\Support\Facades\DB::table('products')
-                    ->where('id', $existing->id)
-                    ->update($updateData);
-            } else {
-                $updateData['tenant_id'] = $tenantId;
-                $updateData['name'] = $item->detected_name;
-                $updateData['created_at'] = now();
-                \Illuminate\Support\Facades\DB::table('products')->insert($updateData);
-            }
-        }
+        // Punto ÚNICO de escritura, compartido con el alta manual (coherencia garantizada).
+        (new ProductUpsertService())->upsert($tenantId, $data);
     }
 
     /**

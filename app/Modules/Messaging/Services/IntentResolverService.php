@@ -94,6 +94,17 @@ class IntentResolverService
 
         $detectedCat = $this->detectCategory($normalized, $tenantId);
 
+        // A1: INFORMACIÓN DEL NEGOCIO (BUSINESS_INFO)
+        // "¿a qué se dedica?", "¿qué vende(n)?", "¿qué ofrecen?", "¿qué hacen?", "¿de qué trata?"
+        // Solo cuando NO hay una categoría específica detectada (si la hay, es consulta de categoría).
+        if ($detectedCat === null && preg_match('/\b(a\s+que\s+se\s+dedica(?:n)?|de\s+que\s+trata|que\s+tipo\s+de\s+negocio|que\s+(?:es|son)\s+(?:este|el|su)\s+negocio|que\s+vende(?:n)?|que\s+ofrece(?:n)?|que\s+hacen|que\s+productos\s+(?:venden|tienen|manejan|ofrecen)|informacion\s+del\s+negocio|quienes\s+son|que\s+me\s+pueden\s+ofrecer|a\s+que\s+te\s+dedicas)\b/i', $normalized)) {
+            return [
+                'intent' => 'BUSINESS_INFO',
+                'category' => null,
+                'normalized' => $normalized
+            ];
+        }
+
         // 0.5 Protecciones de exclusión estricta contra falsos positivos:
         $hasAction = false;
         $mediaRequestActions = [
@@ -257,9 +268,21 @@ class IntentResolverService
                 'category' => $details['category'],
             ];
         } else {
-            // AG-46-F: Continuación de clarificación técnica (ej. cliente responde "derecho", "2018", etc.)
-            $pendingTechClarif = $stateManager->getValidTechnicalClarification($tenantId, $conversationId);
-            if ($pendingTechClarif && !$isCheckout && !$isTotal && ($mediaCandidate === null)) {
+            // AG-46-F / A2: Continuación de clarificación técnica (ej. cliente responde "derecho", "2018").
+            // Se pasa la intención actual para que el validador descarte intenciones incompatibles
+            // (BUSINESS_INFO, consultas, etc.) y así no quedar atrapado repitiendo la pregunta.
+            $pendingTechClarif = $stateManager->getValidTechnicalClarification($tenantId, $conversationId, $details['intent']);
+
+            // A2: solo es "respuesta a la aclaración" si NO es una pregunta nueva ni una
+            // solicitud de imagen/foto. Una pregunta ("¿qué vende?") no debe re-disparar la
+            // desambiguación: se limpia la aclaración y se deja fluir la intención real.
+            $looksLikeAnswer = $pendingTechClarif
+                && !$isCheckout && !$isTotal
+                && $mediaCandidate === null
+                && !$this->looksLikeQuestion($normalized)
+                && !preg_match('/\b(foto|fotos|imagen|imagenes)\b/i', $normalized);
+
+            if ($looksLikeAnswer) {
                 $orderCandidate = [
                     'is_order' => true,
                     'raw_text' => $messageText,
@@ -267,6 +290,9 @@ class IntentResolverService
                     'is_clarification_continuation' => true,
                     'clarification_context' => $pendingTechClarif,
                 ];
+            } elseif ($pendingTechClarif) {
+                // El mensaje no responde la aclaración: limpiarla para no repetir la pregunta.
+                $stateManager->clearPendingTechnicalClarification($tenantId, $conversationId);
             }
         }
 
@@ -559,6 +585,16 @@ class IntentResolverService
 
         self::$tenantCategoryCache[$tenantId] = $categories;
         return $categories;
+    }
+
+    /**
+     * A2: ¿El texto parece una PREGUNTA / nueva consulta (no una respuesta corta a una
+     * aclaración)? Una respuesta de aclaración típica ("para la pulsar", "2018", "el izquierdo",
+     * "negro") no contiene palabras interrogativas; una consulta sí.
+     */
+    private function looksLikeQuestion(string $normalized): bool
+    {
+        return (bool) preg_match('/\b(que|cual|cuales|como|donde|cuando|quien|quienes|porque|por\s+que|a\s+que|se\s+dedica|se\s+dedican|vende|venden|ofrece|ofrecen|hacen|trata|informacion|cuanto|cuanta|tienen|hay)\b/i', $normalized);
     }
 
     private function normalizeText(string $text): string
