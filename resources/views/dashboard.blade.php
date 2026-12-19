@@ -140,7 +140,7 @@
 
             <!-- AGENT MANUAL INPUT BAR -->
             <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center space-x-2 flex-shrink-0">
-                <input type="text" id="agent-message-input" onkeypress="if(event.key==='Enter') sendManualMessage()" placeholder="Escribe una respuesta manual como operador..." class="flex-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <input type="text" id="agent-message-input" onkeydown="if(event.key==='Enter'){event.preventDefault(); sendManualMessage();}" placeholder="Escribe una respuesta manual como operador..." class="flex-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <button onclick="sendManualMessage()" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition shadow-sm">
                     Enviar
                 </button>
@@ -373,7 +373,7 @@
             container.innerHTML = msgs.map(m => {
                 const meta = m.metadata ? (typeof m.metadata === 'string' ? JSON.parse(m.metadata) : m.metadata) : {};
                 const attachments = m.attachments || meta.attachments || [];
-                const mediaUrl = meta.media_url || m.media_url || null;
+                const mediaUrl = m.media_url || meta.media_url || null;
                 const voucher = meta.voucher || null;
 
                 let mediaHtml = '';
@@ -486,8 +486,18 @@
                 body: JSON.stringify({ message: text })
             });
             input.value = '';
+            // Al intervenir manualmente, la conversación pasa a modo HUMANO: reflejarlo en la UI.
+            const badge = document.getElementById('active-status-badge');
+            const btn = document.getElementById('toggle-handover-btn');
+            if (badge && btn) {
+                badge.innerText = 'HANDOVER (HUMANO)';
+                badge.className = 'px-3 py-1 bg-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold rounded-full';
+                btn.innerText = 'Reactivar IA';
+                btn.className = 'px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition';
+            }
             loadMessages(activeConversationId);
             loadConversations();
+            input.focus();
         } catch (e) {
             console.error('Error manual message:', e);
         }

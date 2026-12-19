@@ -85,7 +85,7 @@
                             <p class="text-slate-500 dark:text-slate-400 mt-0.5">Número activo: <span class="font-bold text-slate-900 dark:text-white">{{ $profile->phone ?? 'Sin número registrado' }}</span> (Baileys / Meta API)</p>
                         </div>
                     </div>
-                    <button onclick="showToast('Sincronizando estado de sesión WhatsApp...')" class="px-4 py-2 bg-slate-900 text-white font-extrabold rounded-xl hover:bg-slate-800 transition">
+                    <button onclick="relinkWhatsapp()" class="px-4 py-2 bg-slate-900 text-white font-extrabold rounded-xl hover:bg-slate-800 transition">
                         🔄 Re-sincronizar
                     </button>
                 </div>
@@ -100,6 +100,68 @@
                         <input type="text" readonly value="AIVA_V21_PROD_VERIFY_TOKEN_SECRET" class="w-full px-4 py-2.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-600 dark:text-slate-400 font-mono">
                     </div>
                 </div>
+
+                <!-- VINCULACIÓN EN VIVO (QR DESDE LA PLATAFORMA, SIN TERMINAL) -->
+                <div class="p-5 bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-2xl space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Vinculación del número (desde la plataforma)</h3>
+                        <span id="wa-status-badge" class="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-500">Consultando…</span>
+                    </div>
+                    <p id="wa-status-text" class="text-slate-500 dark:text-slate-400">Comprobando el estado del gateway…</p>
+                    <div id="wa-qr-wrap" class="hidden flex-col items-center gap-2 py-3">
+                        <canvas id="wa-qr-canvas" class="rounded-lg bg-white p-2"></canvas>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 text-center">Abre WhatsApp → Dispositivos vinculados → Vincular, y escanea este código.</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="relinkWhatsapp()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-xl transition">🔗 Vincular otro número / Generar QR</button>
+                    </div>
+                    <p class="text-[10px] text-slate-400">Requiere que el gateway esté corriendo (<span class="font-mono">npm run start:gateway</span>). El QR y el estado se actualizan solos.</p>
+                </div>
+                <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+                <script>
+                (function(){
+                    const badge=()=>document.getElementById('wa-status-badge');
+                    const txt=()=>document.getElementById('wa-status-text');
+                    const wrap=()=>document.getElementById('wa-qr-wrap');
+                    const canvas=()=>document.getElementById('wa-qr-canvas');
+                    let lastQr=null;
+                    function setBadge(t,cls){ const b=badge(); if(b){ b.textContent=t; b.className='px-2 py-0.5 rounded-md text-[10px] font-extrabold '+cls; } }
+                    function offline(msg){ setBadge('🔴 GATEWAY APAGADO','bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400'); if(txt()) txt().textContent=msg||'No se pudo contactar el gateway. Verifica que esté corriendo (npm run start:gateway).'; if(wrap()) wrap().classList.add('hidden'); lastQr=null; }
+                    async function pollWa(){
+                        if(!badge()) return;
+                        try{
+                            const res=await fetch('/api/v1/messaging/gateway/qr',{cache:'no-store'});
+                            const d=await res.json();
+                            if(!d || d.status!=='SUCCESS'){ offline(d && d.message); return; }
+                            if(d.connected){
+                                setBadge('🟢 VINCULADO','bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400');
+                                txt().textContent='Conectado'+(d.phone?(': +'+d.phone):'')+'. AIVA está escuchando mensajes.';
+                                wrap().classList.add('hidden'); lastQr=null;
+                            } else if(d.qr){
+                                setBadge('🟡 ESPERANDO QR','bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400');
+                                txt().textContent='Escanea el código con el número que quieres vincular.';
+                                wrap().classList.remove('hidden'); wrap().classList.add('flex');
+                                if(d.qr!==lastQr && window.QRCode){ lastQr=d.qr; window.QRCode.toCanvas(canvas(), d.qr, {width:220, margin:1}, function(){}); }
+                            } else {
+                                setBadge('⏳ INICIANDO','bg-slate-100 dark:bg-slate-800 text-slate-500');
+                                txt().textContent= d.relinking ? 'Reiniciando sesión… espera el nuevo QR.' : 'El gateway está iniciando. Espera unos segundos…';
+                                wrap().classList.add('hidden'); lastQr=null;
+                            }
+                        }catch(e){ offline(); }
+                    }
+                    window.relinkWhatsapp=async function(){
+                        if(typeof showToast==='function') showToast('Reiniciando sesión de WhatsApp…');
+                        try{
+                            const res=await fetch('/api/v1/messaging/gateway/relink',{method:'POST'});
+                            const d=await res.json();
+                            if(typeof showToast==='function') showToast(d.message||'Solicitud enviada.', d.status!=='SUCCESS');
+                        }catch(e){ if(typeof showToast==='function') showToast('No se pudo contactar el gateway.', true); }
+                        setTimeout(pollWa, 1500);
+                    };
+                    pollWa();
+                    setInterval(pollWa, 3000);
+                })();
+                </script>
             </div>
 
         <!-- TAB 3: HORARIOS (FLEXIBILIDAD TOTAL POR DÍA DE LA SEMANA) -->

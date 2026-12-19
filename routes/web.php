@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\DB;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\CatalogController;
+use App\Http\Controllers\GatewayBridgeController;
 use App\Http\Controllers\AIPlaygroundController;
 use App\Http\Controllers\AuthenticationController;
 use App\Modules\Business\Controllers\BusinessKnowledgeController;
@@ -281,6 +282,9 @@ Route::middleware(['auth:web'])->group(function () {
     Route::post('/api/v1/settings/users/save', [ConfigurationCenterController::class, 'saveUsers']);
     Route::post('/api/v1/settings/users/role', [ConfigurationCenterController::class, 'updateUserRole']);
     Route::post('/api/v1/settings/channels', [ConfigurationCenterController::class, 'saveChannels']);
+    // Puente con el gateway de WhatsApp: QR/estado y re-vinculación desde la plataforma.
+    Route::get('/api/v1/messaging/gateway/qr', [GatewayBridgeController::class, 'qr']);
+    Route::post('/api/v1/messaging/gateway/relink', [GatewayBridgeController::class, 'relink']);
     Route::post('/api/v1/settings/inventory', [ConfigurationCenterController::class, 'saveInventory']);
     Route::post('/api/v1/settings/users', [ConfigurationCenterController::class, 'saveUsers']);
 

@@ -116,8 +116,9 @@ class BusinessKnowledgeController extends Controller
                 'status' => 'ACTIVE_RESOURCE',
             ]);
 
-            // Solo si es un archivo de importación Excel/CSV, se extraen candidatos transaccionales
-            if ($sourceType === 'EXCEL_CSV') {
+            // Excel/CSV y Word (.docx) generan candidatos de producto para revisión.
+            // PDF y otros quedan como recurso enviable (sin extracción automática).
+            if ($sourceType === 'EXCEL_CSV' || $extension === 'docx') {
                 $this->extractSampleProductsFromSource($tenantId, $source);
             }
 
@@ -173,89 +174,25 @@ class BusinessKnowledgeController extends Controller
      */
     protected function extractSampleProductsFromSource(int $tenantId, BusinessSource $source)
     {
-        $isExcel = str_contains(strtolower($source->title), 'excel') || str_contains(strtolower($source->title), 'xlsx') || $source->source_type === 'EXCEL_CSV';
+        $ext = strtolower(pathinfo((string)$source->file_path, PATHINFO_EXTENSION));
         $isWebUrl = $source->source_type === 'WEB_URL' || !empty($source->external_url);
+        $isExcel = in_array($ext, ['xlsx', 'csv']) || $source->source_type === 'EXCEL_CSV';
+        $isDocx = $ext === 'docx';
 
+        $sampleItems = [];
         if ($isWebUrl) {
-            // Extracción orientada a Catálogo Web Real de Donas y Pastelería
-            $sampleItems = [
-                [
-                    'name' => 'Dona Glaseada Clásica',
-                    'category' => 'Donas Tradicionales',
-                    'price' => 5.50,
-                    'description' => 'Dona esponjosa con glaseado tradicional de vainilla.',
-                    'confidence' => 0.992,
-                ],
-                [
-                    'name' => 'Dona Nutella Rellena Suprema',
-                    'category' => 'Donas Gourmet',
-                    'price' => 7.50,
-                    'description' => 'Dona rellena de abundante crema nutella y trozos de avellana.',
-                    'confidence' => 0.988,
-                ],
-                [
-                    'name' => 'Dona Bavarois Manjar Artesanal',
-                    'category' => 'Donas Rellenas',
-                    'price' => 6.50,
-                    'description' => 'Rellena de suave manjar blanco casero y azúcar impalpable.',
-                    'confidence' => 0.975,
-                ],
-                [
-                    'name' => 'Dona Red Velvet Cream Cheese',
-                    'category' => 'Donas Especiales',
-                    'price' => 8.00,
-                    'description' => 'Bizcocho red velvet con cobertura de crema de queso.',
-                    'confidence' => 0.981,
-                ],
-                [
-                    'name' => 'Dona Boston Cream Chocolate Fudge',
-                    'category' => 'Donas Rellenas',
-                    'price' => 7.00,
-                    'description' => 'Rellena de crema pastelera con baño de chocolate amargo.',
-                    'confidence' => 0.969,
-                ],
-                [
-                    'name' => 'Pack Donas Variadas x6',
-                    'category' => 'Combos & Cajas',
-                    'price' => 36.00,
-                    'description' => 'Caja de 6 donas a elección del cliente.',
-                    'confidence' => 0.995,
-                ],
-            ];
+            // Un enlace es un recurso que AIVA comparte; no se inventan productos.
+            $sampleItems = [];
         } elseif ($isExcel) {
-            $fullPath = public_path($source->file_path);
             $parser = new \App\Modules\Business\Services\ExcelMenuParserService();
-            $extracted = $parser->parseFile($fullPath);
-
-            if (!empty($extracted)) {
-                $sampleItems = $extracted;
-            } else {
-                $sampleItems = [];
-            }
+            $sampleItems = $parser->parseFile(public_path($source->file_path)) ?: [];
+        } elseif ($isDocx) {
+            $parser = new \App\Modules\Business\Services\DocxProductParserService();
+            $sampleItems = $parser->parseFile(public_path($source->file_path)) ?: [];
         } else {
-            $sampleItems = [
-                [
-                    'name' => 'Dona Nutella Suprema Extra',
-                    'category' => 'Donas Gourmet',
-                    'price' => 7.50,
-                    'description' => 'Dona rellena de crema de avellanas nutella con topping de trozos de avellana.',
-                    'confidence' => 0.980,
-                ],
-                [
-                    'name' => 'Torta Tres Leches Vasito',
-                    'category' => 'Postres Fríos',
-                    'price' => 12.00,
-                    'description' => 'Bizcocho bañado en tres leches con canela molida.',
-                    'confidence' => 0.955,
-                ],
-                [
-                    'name' => 'Pie de Manzana Artesanal',
-                    'category' => 'Tartas',
-                    'price' => 14.50,
-                    'description' => 'Masa quebrada rellena de manzana fuji y canela.',
-                    'confidence' => 0.965,
-                ],
-            ];
+            // PDF u otros: se guardan como recurso enviable; sin extracción automática fiable.
+            // (Se recomienda la plantilla Excel para importar datos exactos.)
+            $sampleItems = [];
         }
 
         foreach ($sampleItems as $item) {

@@ -50,6 +50,9 @@ return [
     ],
 
     'gateway' => [
+        // URL del gateway de WhatsApp (whatsapp-qr-gateway) para que la plataforma
+        // consulte el QR/estado y dispare la re-vinculación sin usar la terminal.
+        'url' => env('GATEWAY_OUTBOUND_URL', 'http://127.0.0.1:3000'),
         // R4-05B: Sin secreto por defecto. Obligatorio en .env (GATEWAY_SECRET / AIVA_GATEWAY_SECRET).
         'secret' => env('GATEWAY_SECRET', env('AIVA_GATEWAY_SECRET')),
     ],

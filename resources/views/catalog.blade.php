@@ -98,9 +98,12 @@
             <table class="w-full text-left text-sm text-slate-700 dark:text-slate-300">
                 <thead class="bg-slate-50 dark:bg-slate-900/80 text-xs font-bold uppercase text-slate-400 border-b border-slate-200 dark:border-slate-800">
                     <tr>
+                        <th class="py-3 px-4">Foto</th>
                         <th class="py-3 px-4">Producto</th>
                         <th class="py-3 px-4">SKU / Código</th>
+                        <th class="py-3 px-4">Categoría</th>
                         <th class="py-3 px-4">Precio (S/)</th>
+                        <th class="py-3 px-4">Costo / Margen</th>
                         <th class="py-3 px-4">Stock</th>
                         <th class="py-3 px-4">Anticipación</th>
                         <th class="py-3 px-4">Adelanto (%)</th>
@@ -112,11 +115,32 @@
                         @php
                             $price = $product->price ?? $product->base_price ?? $product->unit_price ?? 0;
                             $stock = $product->calculated_stock ?? 0;
+                            $cost = $product->cost ?? null;
+                            $margin = ($cost !== null && (float)$price > 0) ? ((((float)$price - (float)$cost) / (float)$price) * 100) : null;
+                            $img = $product->image_path ?? null;
                         @endphp
                         <tr class="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition">
+                            <td class="py-3 px-4">
+                                @if(!empty($img))
+                                    <img src="{{ $img }}" alt="" class="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700">
+                                @else
+                                    <div class="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 text-xs">—</div>
+                                @endif
+                            </td>
                             <td class="py-3.5 px-4 font-sans font-bold text-slate-900 dark:text-white">{{ $product->name ?? 'Producto' }}</td>
                             <td class="py-3.5 px-4 text-slate-400 text-xs">{{ $product->sku ?? 'SKU-'.$product->id }}</td>
+                            <td class="py-3.5 px-4 text-slate-500 dark:text-slate-400 text-xs font-sans">{{ $product->category_name ?? '—' }}</td>
                             <td class="py-3.5 px-4 text-blue-600 dark:text-blue-400 font-bold">S/ {{ number_format((float)$price, 2) }}</td>
+                            <td class="py-3.5 px-4 font-sans text-xs">
+                                @if($cost !== null)
+                                    <span class="text-slate-600 dark:text-slate-300 font-bold">S/ {{ number_format((float)$cost, 2) }}</span>
+                                    @if($margin !== null)
+                                        <span class="ml-1 px-1.5 py-0.5 rounded-md font-bold {{ $margin >= 0 ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400' : 'bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400' }}">{{ number_format($margin, 0) }}%</span>
+                                    @endif
+                                @else
+                                    <span class="text-slate-400">—</span>
+                                @endif
+                            </td>
                             <td class="py-3.5 px-4 font-bold text-slate-800 dark:text-slate-200">{{ $stock }} un.</td>
                             <td class="py-3.5 px-4 font-sans">
                                 <span class="px-2 py-0.5 bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 font-bold text-xs rounded-md">
@@ -136,7 +160,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="py-8 text-center text-slate-400 font-sans">No hay productos registrados en el catálogo.</td>
+                            <td colspan="10" class="py-8 text-center text-slate-400 font-sans">No hay productos registrados en el catálogo.</td>
                         </tr>
                     @endforelse
                 </tbody>

@@ -43,7 +43,7 @@
     </div>
 
     <!-- INPUT OCULTO DE ARCHIVO -->
-    <input type="file" id="real-file-input" class="hidden" onchange="uploadSelectedFile(this.files)" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv">
+    <input type="file" id="real-file-input" class="hidden" onchange="uploadSelectedFile(this.files)" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv,.docx,.doc">
 
     <!-- GRID DE 2 COLUMNAS (RECURSOS MULTIMEDIA VS BORRADORES TRANSACCIONALES) -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -78,8 +78,8 @@
                 <div class="w-10 h-10 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 mx-auto flex items-center justify-center">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
                 </div>
-                <p class="text-xs font-bold text-slate-800 dark:text-slate-200">Subir PDF de Carta o Fotos</p>
-                <p class="text-[10px] text-slate-400">PDF, JPG, PNG, Excel/CSV (Se enviarán por WhatsApp o se importan)</p>
+                <p class="text-xs font-bold text-slate-800 dark:text-slate-200">Subir carta, fotos o archivo de productos</p>
+                <p class="text-[10px] text-slate-400">PDF, JPG, PNG (los envía AIVA) · Excel/CSV y Word (se importan al catálogo)</p>
             </div>
 
             <!-- PLANTILLA DE IMPORTACIÓN (GUÍA) -->

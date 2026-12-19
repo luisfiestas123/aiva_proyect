@@ -179,20 +179,59 @@ const client = new Client({
     }
 });
 
+// Estado compartido para exponer el QR y la conexión a la plataforma (sin terminal).
+let gwQr = null;
+let gwReady = false;
+let gwPhone = null;
+let gwRelinking = false;
+
 client.on('qr', (qr) => {
+    gwQr = qr;
+    gwReady = false;
     console.log('\n=========================================================');
     console.log('📱 ESCANEA ESTE CÓDIGO QR CON EL NUEVO NÚMERO DE WHATSAPP:');
     console.log('   (Abre WhatsApp en el celular -> Dispositivos vinculados -> Vincular)');
+    console.log('   (También puedes escanearlo desde la plataforma: Configuración -> Canales WhatsApp)');
     console.log('=========================================================\n');
     qrcode.generate(qr, { small: true });
 });
 
 client.on('ready', () => {
     const connectedPhone = client.info?.wid?.user || 'Desconocido';
+    gwReady = true;
+    gwQr = null;
+    gwPhone = connectedPhone;
     console.log('\n🟢 ¡ÉXITO TOTAL! CONECTADO A WHATSAPP WEB CORRECTAMENTE');
     console.log(`📱 Canal Telefónico Físico Activo: [ ${connectedPhone} ]`);
     console.log('🤖 AIVA está lista y escuchando mensajes entrantes en vivo 24/7...\n');
 });
+
+client.on('disconnected', (reason) => {
+    gwReady = false;
+    gwPhone = null;
+    gwQr = null;
+    console.log('🔌 Sesión de WhatsApp desconectada:', reason);
+});
+
+// Re-vinculación: cierra la sesión actual y fuerza un nuevo QR (disparable desde la plataforma).
+async function doRelink() {
+    if (gwRelinking) return;
+    gwRelinking = true;
+    gwReady = false;
+    gwQr = null;
+    gwPhone = null;
+    console.log('🔄 [RELINK] Reiniciando sesión de WhatsApp a pedido de la plataforma...');
+    try {
+        try { await client.logout(); } catch (e) {}
+        try { await client.destroy(); } catch (e) {}
+        try { if (fs.existsSync(authDir)) fs.rmSync(authDir, { recursive: true, force: true }); } catch (e) {}
+        await client.initialize();
+    } catch (e) {
+        console.error('⚠️ [RELINK] Error:', e.message);
+    } finally {
+        gwRelinking = false;
+    }
+}
 
 // ESCUCHADOR DE MENSAJES ENTRANTES DE WHATSAPP WEB
 client.on('message', async (msg) => {
@@ -366,6 +405,31 @@ const server = http.createServer((req, res) => {
     if (req.method === 'OPTIONS') {
         res.writeHead(200);
         return res.end();
+    }
+
+    // Estado de vinculación y QR actual (consumido por la plataforma vía proxy Laravel).
+    if (req.method === 'GET' && (req.url === '/qr' || req.url === '/status' || req.url === '/api/qr')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({
+            status: 'SUCCESS',
+            connected: gwReady,
+            phone: gwPhone,
+            qr: gwReady ? null : gwQr,
+            relinking: gwRelinking,
+            session: sessionArg
+        }));
+    }
+
+    // Re-vincular (cerrar sesión y generar nuevo QR). Protegido con el secreto del gateway.
+    if (req.method === 'POST' && (req.url === '/relink' || req.url === '/api/relink')) {
+        const secret = req.headers['x-gateway-secret'];
+        if (!secret || secret !== GATEWAY_SECRET) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ status: 'ERROR', message: 'No autorizado.' }));
+        }
+        doRelink();
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ status: 'SUCCESS', message: 'Reiniciando sesión. Escanea el nuevo QR en unos segundos.' }));
     }
 
     if (req.method === 'POST' && (req.url === '/send-message' || req.url === '/api/send-message')) {

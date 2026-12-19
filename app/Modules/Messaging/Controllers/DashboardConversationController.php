@@ -99,7 +99,26 @@ class DashboardConversationController extends Controller
 
         $formattedMessages = $messages->map(function($m) {
             $metadata = !empty($m->metadata) ? (is_string($m->metadata) ? json_decode($m->metadata, true) : (array)$m->metadata) : [];
-            $m->attachments = $metadata['attachments'] ?? [];
+            // Normalizar URLs de medios a rutas relativas al origen, para que las
+            // imágenes se vean sin importar si se accede por localhost o por el dominio.
+            $toRel = function ($u) {
+                if (empty($u) || !is_string($u)) return $u;
+                $path = parse_url($u, PHP_URL_PATH);
+                return $path ?: $u;
+            };
+
+            $attachments = $metadata['attachments'] ?? [];
+            if (is_array($attachments)) {
+                foreach ($attachments as &$att) {
+                    if (is_array($att)) {
+                        if (!empty($att['url'])) $att['url'] = $toRel($att['url']);
+                        if (!empty($att['display_url'])) $att['display_url'] = $toRel($att['display_url']);
+                    }
+                }
+                unset($att);
+            }
+            $m->attachments = $attachments;
+            $m->media_url = $toRel($metadata['media_url'] ?? null);
 
             if ($m->sender_type === 'AI') {
                 $m->content = preg_replace('#!\[[^\]]*\]\([^)]*\)#', '', $m->content);

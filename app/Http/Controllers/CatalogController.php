@@ -42,17 +42,20 @@ class CatalogController extends Controller
             ->where('tenants.id', $tenantId)
             ->value(DB::raw('COALESCE(business_profiles.commercial_name, tenants.name)')) ?? "Tenant #{$tenantId}";
 
-        // Consulta de productos con filtro y paginación
-        $query = DB::table('products')->where('tenant_id', $tenantId);
+        // Consulta de productos con filtro y paginación (join a categorías para el nombre)
+        $query = DB::table('products')
+            ->leftJoin('categories', 'products.category_id', '=', 'categories.id')
+            ->where('products.tenant_id', $tenantId)
+            ->select('products.*', 'categories.name as category_name');
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('sku', 'like', "%{$search}%");
+                $q->where('products.name', 'like', "%{$search}%")
+                  ->orWhere('products.sku', 'like', "%{$search}%");
             });
         }
 
-        $products = $query->latest('id')
+        $products = $query->orderByDesc('products.id')
             ->paginate($perPage)
             ->withQueryString();
 
