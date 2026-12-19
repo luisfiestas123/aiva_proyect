@@ -202,7 +202,9 @@ class AccessResolver
     public static function scope(?User $user, string $resourceType): \Closure
     {
         $user = $user ?? Auth::guard('web')->user();
-        $tenantId = session('active_tenant_id') ?? $user->tenant_id ?? 4;
+        // R4-05B: Fail-closed. Sin tenant en sesión ni en el usuario, se usa 0 (ningún
+        // tenant real) en lugar del tenant 4 hardcodeado, evitando fuga de datos ajenos.
+        $tenantId = session('active_tenant_id') ?? ($user?->tenant_id) ?? 0;
         $userId = $user->id ?? 0;
 
         $roleName = DB::table('role_user')

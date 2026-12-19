@@ -13,7 +13,9 @@ class NavigationResolver
      */
     public static function getTenantNavigation(?string $simulatedRole = null): array
     {
-        $tenantId = session('active_tenant_id') ?? Auth::user()->tenant_id ?? 4;
+        // R4-05B: Fail-closed. Sin sesión ni usuario, se usa 0 (ningún tenant real) en
+        // lugar del tenant 4 hardcodeado. El null-safe evita además un error fatal.
+        $tenantId = session('active_tenant_id') ?? (Auth::user()?->tenant_id) ?? 0;
 
         // Si se trata de Role Preview Sandbox (RG28), simular el menú del rol especificado
         if ($simulatedRole !== null) {

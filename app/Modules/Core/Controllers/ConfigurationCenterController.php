@@ -29,25 +29,11 @@ class ConfigurationCenterController extends Controller
         $tenantId = (new \App\Modules\Tenant\Services\UserTenantAccessService())->requireActiveTenant($request->input('tenant_id') ? (int)$request->input('tenant_id') : null);
         $tab = $tab ?? $request->query('tab', 'profile');
 
+        // R4-05B: Se eliminó el parche que mutaba datos de pago (yape/plin/bank_account)
+        // durante un GET al coincidir con el texto "Donas Pepa" o una cuenta específica.
+        // Una ruta de lectura no debe modificar la base de datos. La limpieza de datos
+        // de prueba, si se requiere, se hace por migración/seeder controlado.
         $profile = DB::table('business_profiles')->where('tenant_id', $tenantId)->first();
-        if ($profile && (int)$tenantId !== 4) {
-            $updates = [];
-            if ($profile->yape_info && str_contains($profile->yape_info, 'Donas Pepa')) {
-                $profile->yape_info = null;
-                $updates['yape_info'] = null;
-            }
-            if ($profile->plin_info && str_contains($profile->plin_info, 'Donas Pepa')) {
-                $profile->plin_info = null;
-                $updates['plin_info'] = null;
-            }
-            if ($profile->bank_account_info && $profile->bank_account_info === '002-191-002938481023-54') {
-                $profile->bank_account_info = null;
-                $updates['bank_account_info'] = null;
-            }
-            if (!empty($updates)) {
-                DB::table('business_profiles')->where('id', $profile->id)->update($updates);
-            }
-        }
         $tenant = DB::table('tenants')->where('id', $tenantId)->first();
         $zones = DB::table('delivery_zones')->where('tenant_id', $tenantId)->get();
         $products = DB::table('products')->where('tenant_id', $tenantId)->get();

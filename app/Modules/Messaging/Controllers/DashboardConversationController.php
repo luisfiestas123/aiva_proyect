@@ -32,13 +32,10 @@ class DashboardConversationController extends Controller
         $this->userTenantAccessService->validateTenantAccess($tenantId);
 
         // Garantizar aislamiento multi-tenant estricto de conversaciones
+        // R4-05B: Se eliminó la reasignación de conversaciones/mensajes de IDs 1..15 al
+        // tenant 4 cuando la lista venía vacía. Era un parche de datos ejecutado en una
+        // ruta de lectura que reescribía la pertenencia multi-tenant de registros.
         $conversations = $this->conversationDomainService->getConversationsForTenant($tenantId);
-
-        if ($conversations->isEmpty() && $tenantId === 4) {
-            DB::table('conversations')->whereIn('id', [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15])->update(['tenant_id' => 4]);
-            DB::table('messages')->whereIn('conversation_id', [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15])->update(['tenant_id' => 4]);
-            $conversations = $this->conversationDomainService->getConversationsForTenant(4);
-        }
 
         // Métricas rápidas del Tenant (Handover contempla modo HUMAN o respuestas de AGENT)
         $totalConvs = $conversations->count();
