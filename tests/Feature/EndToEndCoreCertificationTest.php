@@ -37,6 +37,7 @@ class EndToEndCoreCertificationTest extends TestCase
 
         // 1. Crear pedido en DB
         $orderId = DB::table('orders')->insertGetId([
+            'uuid' => (string) \Illuminate\Support\Str::uuid(),
             'tenant_id' => $tenantId,
             'order_number' => 'ORD-CERT-' . time(),
             'customer_name' => 'Cliente Certificación',
@@ -44,10 +45,9 @@ class EndToEndCoreCertificationTest extends TestCase
             'channel' => 'WHATSAPP',
             'order_type' => 'DELIVERY',
             'delivery_zone' => 'Miraflores',
-            'subtotal_amount' => 50.00,
-            'tax_amount' => 0.00,
+            'subtotal' => 50.00,
             'total_amount' => 50.00,
-            'order_status' => 'PENDING',
+            'status' => 'PENDING',
             'payment_status' => 'PAID',
             'fulfillment_status' => 'READY',
             'attention_status' => 'AI_MANAGED',

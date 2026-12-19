@@ -70,10 +70,11 @@ class IntelligenceCrossDomainCertificationTest extends TestCase
         DB::table('categories')->updateOrInsert(
             ['id' => 1],
             [
+                'uuid' => (string) \Illuminate\Support\Str::uuid(),
                 'tenant_id' => 550,
                 'name' => 'General',
                 'slug' => 'general-550',
-                'is_active' => 1,
+                'status' => 'ACTIVE',
                 'created_at' => now(),
                 'updated_at' => now(),
             ]
@@ -348,6 +349,7 @@ class IntelligenceCrossDomainCertificationTest extends TestCase
                 'order_id' => $ord,
                 'refund_number' => 'REF-' . $i,
                 'amount' => 20.00,
+                'reason' => 'Customer request',
                 'refund_method' => 'YAPE',
                 'status' => 'PROCESSED',
                 'processed_at' => now(),
@@ -638,5 +640,314 @@ class IntelligenceCrossDomainCertificationTest extends TestCase
         $this->assertEquals($salesRev->value, $crossVal->value['total_order_value']);
         $this->assertEquals($opsCount->value, $crossVal->value['orders_count']);
         $this->assertEquals($finColl->value, $crossVal->value['total_collected_cash']);
+    }
+
+    /**
+     * P9-T18: Metric 5 Functional - Cruce Estado de Pago vs Fulfillment.
+     * Valida dimensiones de matriz, conteos de órdenes, montos y porcentajes exactos.
+     */
+    public function test_p9_t18_payment_status_by_fulfillment_status_functional(): void
+    {
+        // Escenario 1: PAID + DELIVERED (2 órdenes de 50.00 cada una = 100.00)
+        $this->createOrder(550, '51999111222', total: 50.00, status: 'CONFIRMED', fulfillmentStatus: 'DELIVERED', paymentStatus: 'PAID');
+        $this->createOrder(550, '51999111222', total: 50.00, status: 'CONFIRMED', fulfillmentStatus: 'DELIVERED', paymentStatus: 'PAID');
+
+        // Escenario 2: PENDING + PREPARING (1 orden de 30.00)
+        $this->createOrder(550, '51999222333', total: 30.00, status: 'CONFIRMED', fulfillmentStatus: 'PREPARING', paymentStatus: 'PENDING');
+
+        // Escenario 3: REFUNDED + CANCELLED (1 orden de 40.00)
+        $this->createOrder(550, '51999333444', total: 40.00, status: 'CANCELLED', fulfillmentStatus: 'CANCELLED', paymentStatus: 'REFUNDED');
+
+        $filterSet = new AnalyticsFilterSet(tenantId: 550);
+        $res = $this->engine->execute('cross.payment_status_by_fulfillment_status', $filterSet);
+
+        $matrix = $res->value;
+        $this->assertCount(3, $matrix);
+
+        // Fila 1: PAID / DELIVERED (Mayor número de órdenes = 2)
+        $this->assertEquals('PAID', $matrix[0]['payment_status']);
+        $this->assertEquals('DELIVERED', $matrix[0]['fulfillment_status']);
+        $this->assertEquals(2, $matrix[0]['orders_count']);
+        $this->assertEquals(100.00, $matrix[0]['total_amount']);
+        $this->assertEquals(50.00, $matrix[0]['percentage'], '2 de 4 órdenes = 50.00%');
+
+        // Filas 2 y 3: Distribución restante (1 orden c/u = 25.00%)
+        $map = [];
+        foreach ($matrix as $row) {
+            $key = $row['payment_status'] . ':' . $row['fulfillment_status'];
+            $map[$key] = $row;
+        }
+
+        $this->assertArrayHasKey('PENDING:PREPARING', $map);
+        $this->assertEquals(1, $map['PENDING:PREPARING']['orders_count']);
+        $this->assertEquals(30.00, $map['PENDING:PREPARING']['total_amount']);
+        $this->assertEquals(25.00, $map['PENDING:PREPARING']['percentage']);
+
+        $this->assertArrayHasKey('REFUNDED:CANCELLED', $map);
+        $this->assertEquals(1, $map['REFUNDED:CANCELLED']['orders_count']);
+        $this->assertEquals(40.00, $map['REFUNDED:CANCELLED']['total_amount']);
+        $this->assertEquals(25.00, $map['REFUNDED:CANCELLED']['percentage']);
+    }
+
+    /**
+     * P9-T19: Metric 5 Isolation & Empty - Cruce Estado de Pago vs Fulfillment.
+     * Aislamiento estricto multitenant y manejo de conjunto vacío.
+     */
+    public function test_p9_t19_payment_status_by_fulfillment_status_isolation_and_empty(): void
+    {
+        // Tenant 550 tiene órdenes
+        $this->createOrder(550, '51999111222', total: 75.00, status: 'CONFIRMED', fulfillmentStatus: 'DELIVERED', paymentStatus: 'PAID');
+
+        // Tenant 650 tiene órdenes con estados diferentes
+        $this->createOrder(650, '51999444555', total: 120.00, status: 'CONFIRMED', fulfillmentStatus: 'PREPARING', paymentStatus: 'PENDING');
+
+        // Evaluar Tenant 550: debe ver sólo su orden (100.00% en PAID:DELIVERED)
+        $filter550 = new AnalyticsFilterSet(tenantId: 550);
+        $res550 = $this->engine->execute('cross.payment_status_by_fulfillment_status', $filter550);
+        $this->assertCount(1, $res550->value);
+        $this->assertEquals('PAID', $res550->value[0]['payment_status']);
+        $this->assertEquals(1, $res550->value[0]['orders_count']);
+        $this->assertEquals(75.00, $res550->value[0]['total_amount']);
+        $this->assertEquals(100.00, $res550->value[0]['percentage']);
+
+        // Evaluar Tenant sin órdenes: retorna array vacío
+        DB::table('orders')->where('tenant_id', 650)->delete();
+        $filter650 = new AnalyticsFilterSet(tenantId: 650);
+        $resEmpty = $this->engine->execute('cross.payment_status_by_fulfillment_status', $filter650);
+        $this->assertEquals([], $resEmpty->value);
+    }
+
+    /**
+     * P9-T20: Metric 6 Functional - Tasa de Cancelación por Segmento de Cliente.
+     * Valida cohortes, numerador, denominador, tasa porcentual y clientes UNKNOWN.
+     */
+    public function test_p9_t20_cancellation_rate_by_customer_segment_functional(): void
+    {
+        $this->createCustomer(550, '51999111222', 'Cliente VIP', 'VIP');
+        $this->createCustomer(550, '51999222333', 'Cliente Frecuente', 'FRECUENTE');
+        $this->createCustomer(550, '51999333444', 'Cliente Nuevo', 'NUEVO');
+
+        // Segmento VIP: 2 órdenes, 0 canceladas -> 0.00%
+        $this->createOrder(550, '51999111222', total: 100.00, status: 'CONFIRMED');
+        $this->createOrder(550, '51999111222', total: 50.00, status: 'COMPLETED');
+
+        // Segmento FRECUENTE: 2 órdenes, 1 cancelada (status = 'CANCELLED') -> 50.00%
+        $this->createOrder(550, '51999222333', total: 60.00, status: 'COMPLETED');
+        $this->createOrder(550, '51999222333', total: 40.00, status: 'CANCELLED');
+
+        // Segmento NUEVO: 1 orden, 1 cancelada (fulfillment_status = 'CANCELLED') -> 100.00%
+        $this->createOrder(550, '51999333444', total: 80.00, status: 'CONFIRMED', fulfillmentStatus: 'CANCELLED');
+
+        // Segmento UNKNOWN (sin registro en tabla customers): 1 orden, cancelada con cancelled_at -> 100.00%
+        $this->createOrder(550, '51999888999', total: 35.00, status: 'CONFIRMED', cancelledAt: Carbon::now('UTC')->toDateTimeString());
+
+        $filterSet = new AnalyticsFilterSet(tenantId: 550);
+        $res = $this->engine->execute('cross.cancellation_rate_by_customer_segment', $filterSet);
+
+        $cohorts = [];
+        foreach ($res->value as $row) {
+            $cohorts[$row['segment']] = $row;
+        }
+
+        $this->assertCount(4, $cohorts);
+
+        // Verificación cohorte VIP
+        $this->assertEquals(2, $cohorts['VIP']['total_orders']);
+        $this->assertEquals(0, $cohorts['VIP']['cancelled_orders']);
+        $this->assertEquals(0.00, $cohorts['VIP']['cancellation_rate']);
+
+        // Verificación cohorte FRECUENTE
+        $this->assertEquals(2, $cohorts['FRECUENTE']['total_orders']);
+        $this->assertEquals(1, $cohorts['FRECUENTE']['cancelled_orders']);
+        $this->assertEquals(50.00, $cohorts['FRECUENTE']['cancellation_rate']);
+
+        // Verificación cohorte NUEVO
+        $this->assertEquals(1, $cohorts['NUEVO']['total_orders']);
+        $this->assertEquals(1, $cohorts['NUEVO']['cancelled_orders']);
+        $this->assertEquals(100.00, $cohorts['NUEVO']['cancellation_rate']);
+
+        // Verificación cohorte UNKNOWN
+        $this->assertEquals(1, $cohorts['UNKNOWN']['total_orders']);
+        $this->assertEquals(1, $cohorts['UNKNOWN']['cancelled_orders']);
+        $this->assertEquals(100.00, $cohorts['UNKNOWN']['cancellation_rate']);
+    }
+
+    /**
+     * P9-T21: Metric 6 Isolation & Empty - Tasa de Cancelación por Segmento.
+     * Aislamiento multitenant y protección de división por cero en cohorte vacía.
+     */
+    public function test_p9_t21_cancellation_rate_by_customer_segment_isolation_and_empty(): void
+    {
+        // Tenant 550 tiene cancelaciones
+        $this->createCustomer(550, '51999111222', tag: 'VIP');
+        $this->createOrder(550, '51999111222', total: 50.00, status: 'CANCELLED');
+
+        // Tenant 650 tiene órdenes sin cancelaciones
+        $this->createCustomer(650, '51999555666', tag: 'VIP');
+        $this->createOrder(650, '51999555666', total: 100.00, status: 'COMPLETED');
+
+        $filter650 = new AnalyticsFilterSet(tenantId: 650);
+        $res650 = $this->engine->execute('cross.cancellation_rate_by_customer_segment', $filter650);
+
+        $this->assertCount(1, $res650->value);
+        $this->assertEquals('VIP', $res650->value[0]['segment']);
+        $this->assertEquals(1, $res650->value[0]['total_orders']);
+        $this->assertEquals(0, $res650->value[0]['cancelled_orders']);
+        $this->assertEquals(0.00, $res650->value[0]['cancellation_rate']);
+
+        // Tenant sin órdenes: retorna array vacío sin division by zero exception
+        DB::table('orders')->where('tenant_id', 650)->delete();
+        $resEmpty = $this->engine->execute('cross.cancellation_rate_by_customer_segment', $filter650, skipCache: true);
+        $this->assertEquals([], $resEmpty->value);
+    }
+
+    /**
+     * P9-T22: Metric 8 Functional - Exposición Comercial en Stock Crítico.
+     * Valida umbrales de stock, ordenamiento por facturación y exclusión de productos sin ventas.
+     */
+    public function test_p9_t22_low_stock_sales_exposure_functional(): void
+    {
+        // Prod 1: current_stock = 3 <= min_stock = 5 (LOW_STOCK), ventas = 2 uds @ 10.00 = 20.00
+        $prod1 = $this->createProduct(550, 'Prod Low Stock', basePrice: 10.00, stock: 3);
+        DB::table('inventory_stocks')->insert([
+            'uuid' => (string) Str::uuid(),
+            'tenant_id' => 550,
+            'branch_id' => 1,
+            'product_id' => $prod1,
+            'current_stock' => 3.00,
+            'reserved_stock' => 0.00,
+            'minimum_stock' => 5.00,
+            'track_inventory' => 1,
+            'is_out_of_stock' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $ord1 = $this->createOrder(550, '51999111222', total: 20.00);
+        $this->addOrderItem(550, $ord1, $prod1, 'Prod Low Stock', 10.00, 2);
+
+        // Prod 2: current_stock = 0 (OUT_OF_STOCK), ventas = 1 ud @ 50.00 = 50.00
+        $prod2 = $this->createProduct(550, 'Prod Out Of Stock', basePrice: 50.00, stock: 0);
+        DB::table('inventory_stocks')->insert([
+            'uuid' => (string) Str::uuid(),
+            'tenant_id' => 550,
+            'branch_id' => 1,
+            'product_id' => $prod2,
+            'current_stock' => 0.00,
+            'reserved_stock' => 0.00,
+            'minimum_stock' => 5.00,
+            'track_inventory' => 1,
+            'is_out_of_stock' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $ord2 = $this->createOrder(550, '51999111222', total: 50.00);
+        $this->addOrderItem(550, $ord2, $prod2, 'Prod Out Of Stock', 50.00, 1);
+
+        // Prod 3: current_stock = 20 > min_stock = 5 (STOCK SUFICIENTE), ventas = 3 uds @ 15.00 = 45.00 -> NO DEBE APARECER
+        $prod3 = $this->createProduct(550, 'Prod Safe Stock', basePrice: 15.00, stock: 20);
+        DB::table('inventory_stocks')->insert([
+            'uuid' => (string) Str::uuid(),
+            'tenant_id' => 550,
+            'branch_id' => 1,
+            'product_id' => $prod3,
+            'current_stock' => 20.00,
+            'reserved_stock' => 0.00,
+            'minimum_stock' => 5.00,
+            'track_inventory' => 1,
+            'is_out_of_stock' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $ord3 = $this->createOrder(550, '51999111222', total: 45.00);
+        $this->addOrderItem(550, $ord3, $prod3, 'Prod Safe Stock', 15.00, 3);
+
+        // Prod 4: current_stock = 1 <= min_stock = 5 (LOW_STOCK), pero CERO ventas en el período -> NO DEBE APARECER
+        $prod4 = $this->createProduct(550, 'Prod Low Stock Sin Ventas', basePrice: 30.00, stock: 1);
+        DB::table('inventory_stocks')->insert([
+            'uuid' => (string) Str::uuid(),
+            'tenant_id' => 550,
+            'branch_id' => 1,
+            'product_id' => $prod4,
+            'current_stock' => 1.00,
+            'reserved_stock' => 0.00,
+            'minimum_stock' => 5.00,
+            'track_inventory' => 1,
+            'is_out_of_stock' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $filterSet = new AnalyticsFilterSet(tenantId: 550);
+        $res = $this->engine->execute('cross.low_stock_sales_exposure', $filterSet);
+
+        $exposed = $res->value;
+        $this->assertCount(2, $exposed, 'Solo los productos con ventas activas y stock comprometido deben ser expuestos.');
+
+        // Debe estar ordenado descendentemente por sales_revenue (Prod 2 con 50.00 primero, Prod 1 con 20.00 segundo)
+        $this->assertEquals($prod2, $exposed[0]['product_id']);
+        $this->assertEquals('OUT_OF_STOCK', $exposed[0]['stock_exposure_status']);
+        $this->assertEquals(50.00, $exposed[0]['sales_revenue']);
+        $this->assertEquals(1, $exposed[0]['units_sold']);
+        $this->assertEquals(0, $exposed[0]['current_stock']);
+
+        $this->assertEquals($prod1, $exposed[1]['product_id']);
+        $this->assertEquals('LOW_STOCK', $exposed[1]['stock_exposure_status']);
+        $this->assertEquals(20.00, $exposed[1]['sales_revenue']);
+        $this->assertEquals(2, $exposed[1]['units_sold']);
+        $this->assertEquals(3, $exposed[1]['current_stock']);
+    }
+
+    /**
+     * P9-T23: Metric 8 Isolation & Empty - Exposición Comercial en Stock Crítico.
+     * Aislamiento multitenant y manejo de conjunto vacío.
+     */
+    public function test_p9_t23_low_stock_sales_exposure_isolation_and_empty(): void
+    {
+        // Tenant 550 con producto expuesto
+        $prod550 = $this->createProduct(550, 'Prod Alfa Expuesto', basePrice: 20.00, stock: 0);
+        $ord550 = $this->createOrder(550, '51999111222', total: 20.00);
+        $this->addOrderItem(550, $ord550, $prod550, 'Prod Alfa Expuesto', 20.00, 1);
+
+        // Tenant 650 con producto expuesto diferente
+        $prod650 = $this->createProduct(650, 'Prod Beta Expuesto', basePrice: 80.00, stock: 0);
+        $ord650 = $this->createOrder(650, '51999555666', total: 80.00);
+        $this->addOrderItem(650, $ord650, $prod650, 'Prod Beta Expuesto', 80.00, 1);
+
+        $filter550 = new AnalyticsFilterSet(tenantId: 550);
+        $res550 = $this->engine->execute('cross.low_stock_sales_exposure', $filter550);
+
+        $this->assertCount(1, $res550->value);
+        $this->assertEquals($prod550, $res550->value[0]['product_id']);
+        $this->assertEquals(20.00, $res550->value[0]['sales_revenue']);
+
+        // Tenant sin productos ni órdenes
+        DB::table('orders')->where('tenant_id', 650)->delete();
+        DB::table('order_items')->where('tenant_id', 650)->delete();
+        DB::table('products')->where('tenant_id', 650)->delete();
+        $filter650 = new AnalyticsFilterSet(tenantId: 650);
+        $resEmpty = $this->engine->execute('cross.low_stock_sales_exposure', $filter650);
+        $this->assertEquals([], $resEmpty->value);
+    }
+
+    /**
+     * P9-T24: Deferred Metric Fail-Closed - cross.customer_ltv.
+     * Métrica diferida no se inventa; el registro oficial la rechaza determinísticamente.
+     */
+    public function test_p9_deferred_customer_ltv_fails_closed(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("Métrica no registrada en el catálogo oficial de Intelligence: 'cross.customer_ltv'");
+        $this->registry->get('cross.customer_ltv');
+    }
+
+    /**
+     * P9-T25: Deferred Metric Fail-Closed - cross.inventory_turnover_by_customer_segment.
+     * Métrica diferida no se inventa; el registro oficial la rechaza determinísticamente.
+     */
+    public function test_p9_deferred_inventory_turnover_fails_closed(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("Métrica no registrada en el catálogo oficial de Intelligence: 'cross.inventory_turnover_by_customer_segment'");
+        $this->registry->get('cross.inventory_turnover_by_customer_segment');
     }
 }

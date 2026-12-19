@@ -15,7 +15,11 @@ return [
 
     'gemini' => [
         'api_key' => env('GEMINI_API_KEY'),
-        'vision_model' => env('GEMINI_VISION_MODEL', 'gemini-1.5-flash'),
+        'vision_model' => env('VISION_MODEL', 'gemini-1.5-flash'),
+    ],
+
+    'gateway' => [
+        'secret' => env('AIVA_GATEWAY_SECRET'),
     ],
 
 ];

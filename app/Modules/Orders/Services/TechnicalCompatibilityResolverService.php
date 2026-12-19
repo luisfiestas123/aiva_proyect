@@ -134,7 +134,8 @@ class TechnicalCompatibilityResolverService
             return false;
         }
 
-        return Product::where('tenant_id', $tenantId)
+        return Product::withoutGlobalScope('tenant')
+            ->where('tenant_id', $tenantId)
             ->where('catalog_version_id', $versionId)
             ->where('is_available', true)
             ->whereNotNull('compatibility')
@@ -182,7 +183,8 @@ class TechnicalCompatibilityResolverService
         $entities = $this->extractTechnicalEntities($customerQuery, $context, $tenantId, $catalogVersionId);
 
         // 3. Obtener candidatos disponibles filtrados estrictamente por tenant_id y catalog_version_id activa
-        $query = Product::where('tenant_id', $tenantId)
+        $query = Product::withoutGlobalScope('tenant')
+            ->where('tenant_id', $tenantId)
             ->where('catalog_version_id', $catalogVersionId)
             ->where('is_available', true);
 

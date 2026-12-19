@@ -25,11 +25,35 @@ class GatewayAuthMiddleware
         $correlationId = $request->header('X-Correlation-ID') ?: (string) Str::uuid();
         $request->attributes->set('correlation_id', $correlationId);
 
-        // 1. Autenticación por Secreto de Gateway
-        $token = $request->bearerToken() ?? $request->header('X-Gateway-Secret') ?? $request->query('gateway_secret');
-        $masterSecret = env('AIVA_GATEWAY_SECRET', 'aiva_qr_gateway_master_secret_2026');
+        // 1. Autenticación por Secreto de Gateway (solo Bearer o encabezado X-Gateway-Secret, nunca query parameter)
+        $token = $request->bearerToken() ?? $request->header('X-Gateway-Secret');
+        $masterSecret = (string) (config('services.gateway.secret') ?: env('AIVA_GATEWAY_SECRET', ''));
 
-        if (empty($token) || $token !== $masterSecret) {
+        $officialTenantId = null;
+        $isAuthenticated = false;
+
+        if (!empty($masterSecret) && !empty($token) && hash_equals($masterSecret, (string)$token)) {
+            $isAuthenticated = true;
+        } elseif (!empty($token) && Schema::hasTable('tenant_settings')) {
+            // Verificar si el token corresponde a un gateway_secret específico por Tenant
+            $tenantSettings = DB::table('tenant_settings')
+                ->where('setting_key', 'gateway_secret')
+                ->get();
+
+            foreach ($tenantSettings as $setting) {
+                $settingVal = json_decode($setting->setting_value, true);
+                if ($settingVal === null) {
+                    $settingVal = $setting->setting_value;
+                }
+                if (hash_equals((string)$settingVal, (string)$token)) {
+                    $isAuthenticated = true;
+                    $officialTenantId = (int)$setting->tenant_id;
+                    break;
+                }
+            }
+        }
+
+        if (!$isAuthenticated) {
             return response()->json([
                 'status' => 'error',
                 'code' => 'UNAUTHORIZED_GATEWAY',
@@ -49,27 +73,29 @@ class GatewayAuthMiddleware
         $declaredTenantId = $request->input('tenant_id')
             ?? $request->header('X-Tenant-ID');
 
-        // 3. Resolución Determinística del Tenant oficial mediante WhatsAppChannelResolver
-        try {
-            $officialTenantId = WhatsAppChannelResolver::resolveStrictBinding(
-                $gatewaySessionId,
-                $rawConnectedPhone,
-                $correlationId
-            );
-        } catch (TenantResolutionException $e) {
-            return response()->json([
-                'status' => 'error',
-                'code' => 'TENANT_UNRESOLVED',
-                'message' => $e->getMessage(),
-                'correlation_id' => $correlationId,
-            ], 422);
-        } catch (TenantContextMismatchException $e) {
-            return response()->json([
-                'status' => 'error',
-                'code' => 'TENANT_CONTEXT_MISMATCH',
-                'message' => $e->getMessage(),
-                'correlation_id' => $correlationId,
-            ], 409);
+        // 3. Resolución Determinística del Tenant oficial mediante WhatsAppChannelResolver (si no fue resuelto por secreto de tenant)
+        if ($officialTenantId === null) {
+            try {
+                $officialTenantId = WhatsAppChannelResolver::resolveStrictBinding(
+                    $gatewaySessionId,
+                    $rawConnectedPhone,
+                    $correlationId
+                );
+            } catch (TenantResolutionException $e) {
+                return response()->json([
+                    'status' => 'error',
+                    'code' => 'TENANT_UNRESOLVED',
+                    'message' => $e->getMessage(),
+                    'correlation_id' => $correlationId,
+                ], 422);
+            } catch (TenantContextMismatchException $e) {
+                return response()->json([
+                    'status' => 'error',
+                    'code' => 'TENANT_CONTEXT_MISMATCH',
+                    'message' => $e->getMessage(),
+                    'correlation_id' => $correlationId,
+                ], 409);
+            }
         }
 
         // 4. Principio de Autoridad: Validar si el Gateway declaró un Tenant Claim y contrastarlo

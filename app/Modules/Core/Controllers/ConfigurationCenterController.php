@@ -292,26 +292,6 @@ class ConfigurationCenterController extends Controller
         $bankAccountInfo = trim($request->input('bank_account_info', ''));
 
         if (Schema::hasTable('business_profiles')) {
-            if (!Schema::hasColumn('business_profiles', 'yape_info')) {
-                try {
-                    Schema::table('business_profiles', function (\Illuminate\Database\Schema\Blueprint $table) {
-                        $table->string('yape_info', 255)->nullable();
-                        $table->string('plin_info', 255)->nullable();
-                        $table->string('bank_account_info', 255)->nullable();
-                    });
-                } catch (\Throwable $e) {}
-            }
-
-            if (!Schema::hasColumn('business_profiles', 'bcp_info')) {
-                try {
-                    Schema::table('business_profiles', function (\Illuminate\Database\Schema\Blueprint $table) {
-                        $table->string('bcp_info', 255)->nullable();
-                        $table->string('bbva_info', 255)->nullable();
-                        $table->string('interbank_info', 255)->nullable();
-                    });
-                } catch (\Throwable $e) {}
-            }
-
             DB::table('business_profiles')->updateOrInsert(
                 ['tenant_id' => $tenantId],
                 [
@@ -409,12 +389,40 @@ class ConfigurationCenterController extends Controller
      */
     public function updateUserRole(Request $request)
     {
-        $tenantId = (new \App\Modules\Tenant\Services\UserTenantAccessService())->requireActiveTenant();
-        $targetUserId = (int) $request->input('user_id');
-        $newRole = strtoupper($request->input('role'));
+        if (!auth()->check()) {
+            return response()->json(['error' => 'No autenticado.'], 401);
+        }
 
-        $action = new \App\Modules\Identity\Actions\UpdateTenantRoleAction();
-        return response()->json($action->execute(auth()->id() ?? 1, $targetUserId, $tenantId, $newRole));
+        $actorId = (int) auth()->id();
+        $tenantId = app(\App\Modules\Tenant\Services\UserTenantAccessService::class)->requireActiveTenant(
+            $request->input('tenant_id') ? (int) $request->input('tenant_id') : null
+        );
+
+        $targetUserId = (int) $request->input('user_id');
+        if ($targetUserId <= 0) {
+            return response()->json(['error' => 'ID de usuario inválido.'], 422);
+        }
+
+        $roleInput = $request->input('role_id') ?? $request->input('role');
+        if (empty($roleInput)) {
+            return response()->json(['error' => 'El rol a asignar es requerido.'], 422);
+        }
+
+        $newRoleId = is_numeric($roleInput)
+            ? (int) $roleInput
+            : (int) DB::table('roles')->where('name', strtoupper(trim((string)$roleInput)))->value('id');
+
+        if ($newRoleId <= 0) {
+            return response()->json(['error' => 'Rol especificado no existe.'], 404);
+        }
+
+        try {
+            $action = app(\App\Modules\Identity\Actions\UpdateTenantRoleAction::class);
+            $result = $action->execute($targetUserId, $newRoleId, $actorId, $tenantId);
+            return response()->json($result);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return response()->json(['error' => $e->getMessage()], $e->getStatusCode());
+        }
     }
 
     /**
@@ -422,14 +430,8 @@ class ConfigurationCenterController extends Controller
      */
     public function updateAiTone(Request $request)
     {
-        $tenantId = (new \App\Modules\Tenant\Services\UserTenantAccessService())->requireActiveTenant($request->input('tenant_id') ? (int)$request->input('tenant_id') : null);
+        $tenantId = app(\App\Modules\Tenant\Services\UserTenantAccessService::class)->requireActiveTenant($request->input('tenant_id') ? (int)$request->input('tenant_id') : null);
         $aiTone = strtoupper(trim($request->input('ai_tone', 'FRIENDLY_EMPATHETIC')));
-
-        if (Schema::hasTable('business_profiles') && !Schema::hasColumn('business_profiles', 'ai_tone')) {
-            Schema::table('business_profiles', function (\Illuminate\Database\Schema\Blueprint $table) {
-                $table->string('ai_tone', 50)->default('FRIENDLY_EMPATHETIC')->nullable();
-            });
-        }
 
         DB::table('business_profiles')->updateOrInsert(
             ['tenant_id' => $tenantId],
@@ -458,7 +460,7 @@ class ConfigurationCenterController extends Controller
      */
     public function saveZone(Request $request)
     {
-        $tenantId = (new \App\Modules\Tenant\Services\UserTenantAccessService())->requireActiveTenant();
+        $tenantId = app(\App\Modules\Tenant\Services\UserTenantAccessService::class)->requireActiveTenant();
         $zoneId = $request->input('id');
         $name = trim($request->input('zone_name', ''));
         $fee = (float) $request->input('delivery_fee', 0.00);
@@ -467,12 +469,6 @@ class ConfigurationCenterController extends Controller
 
         if (empty($name)) {
             return response()->json(['status' => 'ERROR', 'message' => 'El nombre del distrito o zona es obligatorio.'], 400);
-        }
-
-        if (!Schema::hasTable('delivery_zones')) {
-            try {
-                (require base_path('app/Modules/Orders/Database/Migrations/2026_08_19_000081_create_delivery_zones_table.php'))->up();
-            } catch (\Throwable $e) {}
         }
 
         if ($zoneId) {

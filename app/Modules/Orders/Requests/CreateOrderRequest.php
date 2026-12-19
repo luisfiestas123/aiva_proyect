@@ -14,6 +14,7 @@ class CreateOrderRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'customer_uuid' => ['nullable', 'string', 'uuid'],
             'customer_phone' => ['required', 'string', 'max:50'],
             'customer_name' => ['required', 'string', 'max:150'],
             'delivery_address' => ['nullable', 'string'],

@@ -32,10 +32,10 @@ class CatalogPublishingService
                     ],
                     [
                         'uuid' => (string) Str::uuid(),
+                        'normalized_name' => strtolower(trim($item->detected_name)),
+                        'slug' => Str::slug($item->detected_name),
                         'description' => $item->detected_description ?? 'Producto extraído y publicado desde AIVA Knowledge Hub.',
                         'base_price' => $item->detected_price ?? 0.00,
-                        'price' => $item->detected_price ?? 0.00,
-                        'calculated_stock' => 10,
                         'stock' => 10,
                         'status' => 'ACTIVE',
                         'sku' => $sku,
@@ -56,6 +56,14 @@ class CatalogPublishingService
             $lastVersion = CatalogVersion::where('tenant_id', $tenantId)->max('version_number') ?? 0;
             $nextVersionNumber = $lastVersion + 1;
 
+            // Desactivar versiones previas activas para satisfacer restricción única uq_single_active_catalog
+            CatalogVersion::where('tenant_id', $tenantId)
+                ->where('is_active', true)
+                ->update([
+                    'is_active' => false,
+                    'status' => CatalogVersion::STATUS_SUPERSEDED,
+                ]);
+
             $versionRecord = CatalogVersion::create([
                 'tenant_id' => $tenantId,
                 'version_number' => $nextVersionNumber,
@@ -63,6 +71,8 @@ class CatalogPublishingService
                 'published_items_count' => $publishedCount,
                 'published_by' => $userId,
                 'version_snapshot' => $publishedProducts,
+                'status' => CatalogVersion::STATUS_PUBLISHED,
+                'is_active' => true,
             ]);
 
             return $versionRecord;

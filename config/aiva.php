@@ -32,15 +32,18 @@ return [
     ],
 
     'whatsapp' => [
-        'app_secret' => env('WHATSAPP_APP_SECRET', 'aiva_meta_app_secret_master_2026'),
-        'verify_token' => env('WHATSAPP_VERIFY_TOKEN', 'aiva_secure_verify_token_2026'),
+        // R4-05B: Sin valores por defecto. Deben definirse en .env; si faltan,
+        // la verificación de firma/token falla de forma cerrada (fail-closed).
+        'app_secret' => env('WHATSAPP_APP_SECRET'),
+        'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
         'access_token' => env('WHATSAPP_ACCESS_TOKEN'),
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
         'business_account_id' => env('WHATSAPP_BUSINESS_ACCOUNT_ID'),
     ],
 
     'gateway' => [
-        'secret' => env('GATEWAY_SECRET', 'aiva_internal_gateway_secret_2026'),
+        // R4-05B: Sin secreto por defecto. Obligatorio en .env (GATEWAY_SECRET / AIVA_GATEWAY_SECRET).
+        'secret' => env('GATEWAY_SECRET', env('AIVA_GATEWAY_SECRET')),
     ],
 
 ];

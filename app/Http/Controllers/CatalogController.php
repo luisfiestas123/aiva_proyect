@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Modules\Business\Repositories\CatalogPersistenceRepository;
 use App\Modules\Tenant\Services\UserTenantAccessService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -11,21 +12,14 @@ use Illuminate\Support\Str;
 class CatalogController extends Controller
 {
     protected UserTenantAccessService $tenantAccessService;
+    protected CatalogPersistenceRepository $catalogRepo;
 
-    public function __construct()
-    {
-        $this->tenantAccessService = new UserTenantAccessService();
-
-        // Garantizar que la columna stock exista físicamente en MySQL
-        if (Schema::hasTable('products') && !Schema::hasColumn('products', 'stock')) {
-            try {
-                Schema::table('products', function ($table) {
-                    $table->integer('stock')->default(0)->after('price');
-                });
-            } catch (\Throwable $e) {
-                // Columna ya existente o manejada por el motor
-            }
-        }
+    public function __construct(
+        UserTenantAccessService $tenantAccessService,
+        CatalogPersistenceRepository $catalogRepo
+    ) {
+        $this->tenantAccessService = $tenantAccessService;
+        $this->catalogRepo = $catalogRepo;
     }
 
     public function index(Request $request)
@@ -159,7 +153,7 @@ class CatalogController extends Controller
         if (in_array('current_stock', $cols)) $update['current_stock'] = $stock;
         if (in_array('quantity', $cols)) $update['quantity'] = $stock;
 
-        DB::table('products')->where('id', $id)->where('tenant_id', $tenantId)->update($update);
+        $this->catalogRepo->updateProduct($tenantId, (int)$id, $update);
 
         if ($request->wantsJson()) {
             return response()->json(['status' => 'SUCCESS', 'message' => 'Producto actualizado correctamente.']);
@@ -171,10 +165,7 @@ class CatalogController extends Controller
     public function archive(Request $request, $id)
     {
         $tenantId = $this->tenantAccessService->requireActiveTenant();
-        DB::table('products')->where('id', $id)->where('tenant_id', $tenantId)->update([
-            'status' => 'ARCHIVED',
-            'updated_at' => now(),
-        ]);
+        $this->catalogRepo->archiveProduct($tenantId, (int)$id);
 
         return response()->json(['status' => 'SUCCESS', 'message' => 'Producto archivado. Excluido del catálogo comercial e IA.']);
     }
@@ -182,10 +173,7 @@ class CatalogController extends Controller
     public function restore(Request $request, $id)
     {
         $tenantId = $this->tenantAccessService->requireActiveTenant();
-        DB::table('products')->where('id', $id)->where('tenant_id', $tenantId)->update([
-            'status' => 'ACTIVE',
-            'updated_at' => now(),
-        ]);
+        $this->catalogRepo->restoreProduct($tenantId, (int)$id);
 
         return response()->json(['status' => 'SUCCESS', 'message' => 'Producto restaurado a estado comercial ACTIVO.']);
     }

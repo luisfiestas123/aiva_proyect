@@ -15,8 +15,8 @@ class MediaResolverController extends Controller
 
     public function __construct()
     {
-        $this->mediaResolver = new BusinessMediaResolverService();
-        $this->tenantAccess = new UserTenantAccessService();
+        $this->mediaResolver = app(BusinessMediaResolverService::class);
+        $this->tenantAccess = app(UserTenantAccessService::class);
     }
 
     /**

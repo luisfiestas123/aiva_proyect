@@ -21,8 +21,8 @@ class TenantOnboardingController extends Controller
     {
         $this->lifecycleManager = $lifecycleManager;
         $this->healthEngine = $healthEngine;
-        $this->onboardingService = new TenantOnboardingService();
-        $this->tenantAccess = new UserTenantAccessService();
+        $this->onboardingService = app(TenantOnboardingService::class);
+        $this->tenantAccess = app(UserTenantAccessService::class);
     }
 
     /**

@@ -37,10 +37,77 @@ class MultiDomainCommercialChainTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        \App\Core\Services\TenantContext::clear();
         $this->techResolver = new TechnicalCompatibilityResolverService();
         $this->visualCatalogAdapter = new VisualCatalogAdapter();
         $this->policyService = new OrderCommercialTransitionPolicyService();
         $this->stateMachine = new OrderStateMachineEngine();
+        $this->ensureMultiDomainCatalogs();
+    }
+
+    private function ensureMultiDomainCatalogs(): void
+    {
+        DB::table('tenants')->updateOrInsert(
+            ['id' => 12],
+            [
+                'uuid' => (string) Str::uuid(),
+                'name' => 'Carenados Motos',
+                'slug' => 'carenados-motos',
+                'business_type' => 'Motopartes',
+                'country' => 'PE',
+                'currency' => 'PEN',
+                'timezone' => 'America/Lima',
+                'status' => 'ACTIVE',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]
+        );
+
+        DB::table('tenants')->updateOrInsert(
+            ['id' => 13],
+            [
+                'uuid' => (string) Str::uuid(),
+                'name' => 'Autopartes del Perú',
+                'slug' => 'autopartes-del-peru',
+                'business_type' => 'Autopartes',
+                'country' => 'PE',
+                'currency' => 'PEN',
+                'timezone' => 'America/Lima',
+                'status' => 'ACTIVE',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]
+        );
+
+        TechnicalCompatibilityResolverService::clearEntitiesCache();
+
+        $adapter = new \App\Modules\Business\Services\CatalogSchemaAdapterService();
+
+        $t12ProdCount = DB::table('products')->where('tenant_id', 12)->count();
+        $t12VersionId = $this->techResolver->resolveActivePublishedVersionId(12);
+
+        if ($t12VersionId === null || $t12ProdCount < 16) {
+            $t12File = public_path('uploads/sources/12/1788831961_catalogo-inventario-carenados.xlsx');
+            if (file_exists($t12File)) {
+                DB::table('canonical_catalog_items')->where('tenant_id', 12)->delete();
+                DB::table('products')->where('tenant_id', 12)->delete();
+                DB::table('catalog_versions')->where('tenant_id', 12)->delete();
+                $adapter->ingestAndPublish(12, $t12File);
+            }
+        }
+
+        $t13ProdCount = DB::table('products')->where('tenant_id', 13)->count();
+        $t13VersionId = $this->techResolver->resolveActivePublishedVersionId(13);
+
+        if ($t13VersionId === null || $t13ProdCount < 5) {
+            $t13File = public_path('uploads/sources/13/catalogo-autopartes-frenos.csv');
+            if (file_exists($t13File)) {
+                DB::table('canonical_catalog_items')->where('tenant_id', 13)->delete();
+                DB::table('products')->where('tenant_id', 13)->delete();
+                DB::table('catalog_versions')->where('tenant_id', 13)->delete();
+                $adapter->ingestAndPublish(13, $t13File);
+            }
+        }
     }
 
     /**

@@ -16,6 +16,8 @@ class OrderFourDimensionsTest extends TestCase
     {
         parent::setUp();
         (new MultiTenantTestSeeder())->run();
+        DB::table('orders')->where('order_number', 'ORD-TEST-8888')->delete();
+        DB::table('delivery_zones')->where('tenant_id', 4)->where('zone_name', 'Miraflores')->delete();
     }
 
     /** @test */
@@ -24,14 +26,15 @@ class OrderFourDimensionsTest extends TestCase
         $tenantId = 4; // Pastelería Donuts Fs
 
         // 1. Crear una Zona de Delivery Estructurada
-        DeliveryZone::create([
-            'tenant_id' => $tenantId,
-            'zone_name' => 'Miraflores',
-            'delivery_fee' => 10.00,
-            'estimated_time_mins' => 45,
-            'min_order_amount' => 20.00,
-            'is_active' => true,
-        ]);
+        DeliveryZone::updateOrCreate(
+            ['tenant_id' => $tenantId, 'zone_name' => 'Miraflores'],
+            [
+                'delivery_fee' => 10.00,
+                'estimated_time_mins' => 45,
+                'min_order_amount' => 20.00,
+                'is_active' => true,
+            ]
+        );
 
         // 2. Crear un pedido unificado con canal WHATSAPP y zona de delivery
         $orderId = DB::table('orders')->insertGetId([
@@ -56,16 +59,16 @@ class OrderFourDimensionsTest extends TestCase
 
         $this->assertGreaterThan(0, $orderId);
 
-        // 3. Transicionar Order Status a PREPARING con actor AI
+        // 3. Transicionar Order Status a CONFIRMED con actor AI
         $stateEngine = new OrderStateMachineEngine();
-        $stateEngine->transitionOrderStatus($tenantId, $orderId, 'PREPARING', 'AI', null, ['ai_provider' => 'groq']);
+        $stateEngine->transitionOrderStatus($tenantId, $orderId, 'CONFIRMED', 'AI', null, ['ai_provider' => 'groq']);
 
         // 4. Transicionar Fulfillment Status a OUT_FOR_DELIVERY con actor DELIVERY
         $stateEngine->transitionFulfillmentStatus($tenantId, $orderId, 'OUT_FOR_DELIVERY', 'DELIVERY', 101);
 
         // ASERCIÓN 1: El pedido debe reflejar los nuevos estados
         $order = DB::table('orders')->where('id', $orderId)->first();
-        $this->assertEquals('PREPARING', $order->status);
+        $this->assertEquals('CONFIRMED', $order->status);
         $this->assertEquals('OUT_FOR_DELIVERY', $order->fulfillment_status);
         $this->assertEquals('Miraflores', $order->delivery_zone);
 
@@ -75,7 +78,7 @@ class OrderFourDimensionsTest extends TestCase
 
         $orderEvent = $events->where('event_type', 'ORDER_STATUS_CHANGED')->first();
         $this->assertEquals('NEW', $orderEvent->previous_state);
-        $this->assertEquals('PREPARING', $orderEvent->new_state);
+        $this->assertEquals('CONFIRMED', $orderEvent->new_state);
         $this->assertEquals('AI', $orderEvent->actor_type);
 
         $fulfillmentEvent = $events->where('event_type', 'FULFILLMENT_STATUS_CHANGED')->first();

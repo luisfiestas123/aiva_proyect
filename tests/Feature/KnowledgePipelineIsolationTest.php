@@ -17,6 +17,11 @@ class KnowledgePipelineIsolationTest extends TestCase
     {
         parent::setUp();
         (new MultiTenantTestSeeder())->run();
+
+        DB::table('products')->where('tenant_id', 4)->where('name', 'Dona Nutella Suprema Extra')->delete();
+        DB::table('knowledge_items')->where('tenant_id', 4)->where('detected_name', 'Dona Nutella Suprema Extra')->delete();
+        DB::table('business_sources')->where('tenant_id', 4)->where('title', 'Menu_Especial_Donuts_2026.pdf')->delete();
+        DB::table('catalog_versions')->where('tenant_id', 4)->delete();
     }
 
     /** @test */
@@ -70,7 +75,7 @@ class KnowledgePipelineIsolationTest extends TestCase
             ->first();
 
         $this->assertNotNull($publishedProduct);
-        $this->assertEquals(7.50, $publishedProduct->price);
+        $this->assertEquals(7.50, $publishedProduct->base_price);
 
         // ASERCIÓN 3: La versión del catálogo debe haberse incrementado a 1
         $this->assertEquals(1, $version->version_number);

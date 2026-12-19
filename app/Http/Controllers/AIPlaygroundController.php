@@ -18,12 +18,12 @@ class AIPlaygroundController extends Controller
     protected GetProductInfoTool $infoTool;
     protected UserTenantAccessService $tenantAccessService;
 
-    public function __construct()
+    public function __construct(UserTenantAccessService $tenantAccessService)
     {
         $this->stockManager = new DailyStockManager();
         $this->availabilityTool = new GetProductAvailabilityTool($this->stockManager);
         $this->infoTool = new GetProductInfoTool();
-        $this->tenantAccessService = new UserTenantAccessService();
+        $this->tenantAccessService = $tenantAccessService;
     }
 
     public function processMessageDirectly(int $tenantId, string $userMessage): array

@@ -25,6 +25,22 @@ class AuditService
             ?? (app()->bound('correlation_id') ? app('correlation_id') : (string) Str::uuid());
 
         try {
+            $enrichedNewValues = $newValues ?? [];
+            if ($resource !== null || $resourceId !== null || $actorRole !== null) {
+                if (!is_array($enrichedNewValues)) {
+                    $enrichedNewValues = ['payload' => $enrichedNewValues];
+                }
+                if ($resource !== null) {
+                    $enrichedNewValues['resource'] = $resource;
+                }
+                if ($resourceId !== null) {
+                    $enrichedNewValues['resource_id'] = $resourceId;
+                }
+                if ($actorRole !== null) {
+                    $enrichedNewValues['actor_role'] = $actorRole;
+                }
+            }
+
             AuditLog::create([
                 'uuid' => (string) Str::uuid(),
                 'tenant_id' => $tenantId ?? session('active_tenant_id'),
@@ -33,7 +49,7 @@ class AuditService
                 'module' => 'IDENTITY_ADMIN',
                 'action' => strtoupper($action),
                 'old_values' => $oldValues,
-                'new_values' => $newValues,
+                'new_values' => !empty($enrichedNewValues) ? $enrichedNewValues : $newValues,
                 'ip_address' => request()->ip(),
                 'user_agent' => substr(request()->userAgent() ?? 'System', 0, 255),
                 'created_at' => now(),

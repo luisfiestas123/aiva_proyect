@@ -48,11 +48,33 @@ class P313OperationsAndChannelIntegrityTest extends TestCase
         // Asegurar que los tenants 11 y 12 existan para pruebas
         DB::table('tenants')->updateOrInsert(
             ['id' => 11],
-            ['name' => 'Wallpa Brasa', 'slug' => 'wallpa-brasa', 'status' => 'ACTIVE', 'created_at' => now(), 'updated_at' => now()]
+            [
+                'uuid' => (string) Str::uuid(),
+                'name' => 'Wallpa Brasa',
+                'slug' => 'wallpa-brasa',
+                'business_type' => 'Gastronomía',
+                'country' => 'PE',
+                'currency' => 'PEN',
+                'timezone' => 'America/Lima',
+                'status' => 'ACTIVE',
+                'created_at' => now(),
+                'updated_at' => now()
+            ]
         );
         DB::table('tenants')->updateOrInsert(
             ['id' => 12],
-            ['name' => 'Carenados Motos', 'slug' => 'carenados-motos', 'status' => 'ACTIVE', 'created_at' => now(), 'updated_at' => now()]
+            [
+                'uuid' => (string) Str::uuid(),
+                'name' => 'Carenados Motos',
+                'slug' => 'carenados-motos',
+                'business_type' => 'Motos y Repuestos',
+                'country' => 'PE',
+                'currency' => 'PEN',
+                'timezone' => 'America/Lima',
+                'status' => 'ACTIVE',
+                'created_at' => now(),
+                'updated_at' => now()
+            ]
         );
     }
 
@@ -186,7 +208,7 @@ class P313OperationsAndChannelIntegrityTest extends TestCase
             'uuid' => (string) Str::uuid(),
             'tenant_id' => 11,
             'order_id' => $orderId,
-            'product_id' => 1,
+            'product_id' => null,
             'product_name' => 'Producto Prueba',
             'unit_price' => 218.00,
             'quantity' => 1,
@@ -279,7 +301,7 @@ class P313OperationsAndChannelIntegrityTest extends TestCase
             'uuid' => (string) Str::uuid(),
             'tenant_id' => 11,
             'order_id' => $orderId,
-            'product_id' => 1,
+            'product_id' => null,
             'product_name' => 'Producto 2',
             'unit_price' => 218.00,
             'quantity' => 1,

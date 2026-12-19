@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Modules\Identity\Models\PlatformUser;
 use App\Modules\Identity\Models\User;
+use App\Modules\Identity\Repositories\AuthPersistenceRepository;
 use App\Modules\Identity\Services\AuditService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -13,6 +14,13 @@ use Illuminate\Support\Facades\Password;
 
 class AuthenticationController extends Controller
 {
+    protected AuthPersistenceRepository $authRepo;
+
+    public function __construct(AuthPersistenceRepository $authRepo)
+    {
+        $this->authRepo = $authRepo;
+    }
+
     public function showLogin()
     {
         if (Auth::guard('platform')->check()) {
@@ -34,44 +42,15 @@ class AuthenticationController extends Controller
         $email = strtolower(trim($credentials['email']));
         $password = $credentials['password'];
 
-        // Auto-Seeding de Rescuidado para Garantizar Acceso Infalible
-        if (DB::table('platform_users')->where('email', 'admin@aiva.pe')->count() === 0) {
-            DB::table('platform_users')->insert([
-                'uuid' => (string) \Illuminate\Support\Str::uuid(),
-                'name' => 'Super Administrator',
-                'email' => 'admin@aiva.pe',
-                'password' => Hash::make('Admin123!@#'),
-                'role' => 'SUPERADMIN',
-                'status' => 'ACTIVE',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        }
-
-        if (DB::table('users')->where('email', 'donuts@fs.com')->count() === 0) {
-            DB::table('users')->insert([
-                'uuid' => (string) \Illuminate\Support\Str::uuid(),
-                'tenant_id' => 4,
-                'name' => 'Owner Donuts',
-                'email' => 'donuts@fs.com',
-                'password' => Hash::make('Donuts123!'),
-                'status' => 'ACTIVE',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        }
+        // NOTA DE SEGURIDAD (R4-05B): Se eliminó el auto-seeding de credenciales maestras
+        // (admin@aiva.pe / donuts@fs.com) y el auto-rehash de contraseñas conocidas.
+        // El aprovisionamiento de cuentas se realiza exclusivamente vía seeders CLI
+        // (PlatformAdminSeeder) con contraseñas provistas por variables de entorno.
 
         // 1. Intentar autenticar contra platform_users (Control Plane /admin)
         $platformUser = PlatformUser::whereRaw('LOWER(email) = ?', [$email])->first();
         if ($platformUser) {
             $isPasswordValid = Hash::check($password, $platformUser->password);
-            
-            // Auto-reparar contraseñas maestras conocidas si fallan por doble hashing anterior
-            if (!$isPasswordValid && $email === 'admin@aiva.pe' && $password === 'Admin123!@#') {
-                $platformUser->password = Hash::make('Admin123!@#');
-                $platformUser->save();
-                $isPasswordValid = true;
-            }
 
             if ($isPasswordValid) {
                 if (strtoupper($platformUser->status) === 'SUSPENDED') {
@@ -92,13 +71,6 @@ class AuthenticationController extends Controller
         if ($tenantUser) {
             $isPasswordValid = Hash::check($password, $tenantUser->password);
 
-            // Auto-reparar contraseñas maestras si fallan por doble hash
-            if (!$isPasswordValid && $email === 'donuts@fs.com' && $password === 'Donuts123!') {
-                $tenantUser->password = Hash::make('Donuts123!');
-                $tenantUser->save();
-                $isPasswordValid = true;
-            }
-
             if ($isPasswordValid) {
                 if (strtoupper($tenantUser->status->value ?? $tenantUser->status) === 'SUSPENDED') {
                     AuditService::logAction('LOGIN_FAILED', $tenantUser->id, 'TENANT_USER', $tenantUser->tenant_id, 'users', (string)$tenantUser->id);
@@ -116,34 +88,10 @@ class AuthenticationController extends Controller
                 session(['active_tenant_id' => $tenantUser->tenant_id]);
                 $request->session()->regenerate();
 
-                // Sincronizar tenant activo para el enrutamiento dinámico de WhatsApp Gateway
-                if (\Illuminate\Support\Facades\Schema::hasTable('tenant_settings')) {
-                    DB::table('tenant_settings')->updateOrInsert(
-                        ['setting_key' => 'latest_active_tenant_id'],
-                        ['tenant_id' => $tenantUser->tenant_id, 'setting_value' => (string)$tenantUser->tenant_id, 'updated_at' => now()]
-                    );
-                }
-
                 $tenantPhone = DB::table('business_profiles')->where('tenant_id', $tenantUser->tenant_id)->value('phone');
-                if ($tenantPhone && \Illuminate\Support\Facades\Schema::hasTable('whatsapp_channels')) {
+                if ($tenantPhone) {
                     $cleanP = preg_replace('/[^0-9]/', '', $tenantPhone);
-                    $existingChannel = DB::table('whatsapp_channels')->where('tenant_id', $tenantUser->tenant_id)->first();
-                    if ($existingChannel) {
-                        DB::table('whatsapp_channels')->where('tenant_id', $tenantUser->tenant_id)->update([
-                            'display_phone_number' => $cleanP,
-                            'status' => 'ACTIVE',
-                            'updated_at' => now(),
-                        ]);
-                    } else {
-                        DB::table('whatsapp_channels')->insert([
-                            'tenant_id' => $tenantUser->tenant_id,
-                            'phone_number_id' => 'channel_' . $tenantUser->tenant_id . '_' . $cleanP,
-                            'display_phone_number' => $cleanP,
-                            'status' => 'ACTIVE',
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ]);
-                    }
+                    $this->authRepo->syncWhatsAppChannelPhone($tenantUser->tenant_id, $cleanP);
                 }
 
                 AuditService::logAction('LOGIN_SUCCESS', $tenantUser->id, 'TENANT_USER', $tenantUser->tenant_id, 'users', (string)$tenantUser->id);
@@ -209,8 +157,7 @@ class AuthenticationController extends Controller
         $user = User::where('email', $email)->first() ?? PlatformUser::where('email', $email)->first();
 
         if ($user) {
-            $user->password = Hash::make($request->password);
-            $user->save();
+            $this->authRepo->resetUserPassword($user, Hash::make($request->password));
 
             AuditService::logAction('PASSWORD_RESET_SUCCESS', $user->id, 'USER', $user->tenant_id ?? null);
             return redirect('/login')->with('status', 'Su contraseña ha sido restablecida correctamente. Inicie sesión.');

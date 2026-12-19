@@ -1,0 +1,197 @@
+Intelligence Cross Domain Certification (Tests\Feature\IntelligenceCrossDomainCertification)
+ [x] P9 t01 relationship correctness
+ [x] P9 t02 tenant isolation
+ [x] P9 t03 grain preservation
+ [x] P9 t04 anti cartesian order item
+ [x] P9 t05 anti cartesian order payment
+ [x] P9 t06 anti cartesian order refund
+ [x] P9 t07 historical price integrity
+ [x] P9 t08 payment authority integrity
+ [x] P9 t09 inventory authority integrity
+ [x] P9 t10 customer relation integrity
+ [x] P9 t11 period semantics
+ [x] P9 t12 timezone semantics
+ [x] P9 t13 empty tenant
+ [x] P9 t14 read only invariant
+ [x] P9 t15 cache isolation
+ [x] P9 t16 deferred metric fail closed
+ [x] P9 t17 cross domain regression
+
+Intelligence Customer Certification (Tests\Feature\IntelligenceCustomerCertification)
+ [x] 01 customer metric registry registration
+ [x] 02 fail closed on missing tenant
+ [x] 03 read only enforcement zero mutations
+ [x] 04 cross tenant isolation and enumeration protection
+ [x] 05 customer 360 canonical view
+ [x] 06 customer metrics calculations
+ [x] 07 customer retention rate calculation
+ [x] 08 rfm deterministic scoring and tenant distribution
+ [x] 09 empty dataset handling
+ [x] 10 authorization and agent scope
+
+Intelligence Financial Certification (Tests\Feature\IntelligenceFinancialCertification)
+ [x] 01 canonical payment authority
+ [x] 02 payment status integrity
+ [x] 03 collected revenue vs order value
+ [x] 04 payment deduplication multi evidence and webhooks
+ [x] 05 payment methods breakdown and shares
+ [x] 06 historical financial integrity
+ [x] 07 multi tenant isolation financial
+ [x] 08 read only enforcement zero mutations
+ [x] 09 refund authority and net collected
+ [x] 10 safeguard against unauthorized cost metrics
+ [x] 11 period comparison zero base safety
+ [x] R1 payment allocation identity
+ [x] R2 multi allocation distribution
+ [x] R3 multi payment multi allocation
+ [x] R4 cross order allocation
+ [x] R5 evidence webhook allocation compound dedup
+
+Intelligence Foundation Sales (Tests\Feature\IntelligenceFoundationSales)
+ [x] 01 metric registry bootstrap and catalog
+ [x] 02 missing tenant fails closed
+ [x] 03 unregistered metric rejected
+ [x] 04 read only enforcement zero mutations
+ [x] 05 cross tenant isolation strictly enforced
+ [x] 06 sales calculations determinism and correctness
+ [x] 07 period comparison variance and safe zero division
+ [x] 08 time period resolutions
+ [x] 09 cache key tenant isolation
+ [x] 10 authorization rbac matrix and fail closed
+
+Intelligence Inventory Certification (Tests\Feature\IntelligenceInventoryCertification)
+ [x] 01 inventory metric registry bootstrap
+ [x] 02 stock authority and total stock
+ [x] 03 product variant stock integrity no multiplication
+ [x] 04 out of stock metric
+ [x] 05 low stock metric canonical threshold
+ [x] 06 multi tenant isolation inventory
+ [x] 07 read only enforcement zero mutations
+ [x] 08 inventory value and turnover not fabricated
+ [x] 09 empty catalogue handling
+ [x] 10 authorization and fail closed
+
+Intelligence Operations Certification (Tests\Feature\IntelligenceOperationsCertification)
+ [x] P8 t01 orders count
+ [x] P8 t02 orders by status
+ [x] P8 t03 pipeline consistency
+ [x] P8 t04 tenant isolation
+ [x] P8 t05 period filtering
+ [x] P8 t06 timezone correctness
+ [x] P8 t07 no duplicate counting caused by order items
+ [x] P8 t08 no duplicate counting caused by payments
+ [x] P8 t09 no mutation
+ [x] P8 t10 empty tenant
+ [x] P8 t11 unknown operational metric
+ [x] P8 t12 state authority integrity
+ [x] P8 t13 cancellation semantics
+ [x] P8 t14 cancellation rate
+ [x] P8 t15 cancellation reasons and attribution
+ [x] P8 t16 fulfillment semantics and orthogonality
+ [x] P8 t17 cross domain regression
+ [x] P8 t18 cache isolation
+ [x] P8 r1 current state period semantics
+ [x] P8 r2 cancellation timestamp semantics
+ [x] P8 r3 cancellation rate model a denominator
+ [x] P8 r4 cancellation reason temporal consistency
+ [x] P8 r5 metric unit metadata
+ [x] P8 edge case temporal distinction september october
+
+Intelligence Phase1Certification (Tests\Feature\IntelligencePhase1Certification)
+ [x] Int f1 01 foundation bootstrap
+ [x] Int f1 02 tenant isolation
+ [x] Int f1 03 tenant mismatch denied
+ [x] Int f1 04 permission denied
+ [x] Int f1 05 timezone resolution
+ [x] Int f1 06 currency resolution
+ [x] Int f1 07 sales query read only
+ [x] Int f1 08 sales metric provenance
+ [x] Int f1 09 no duplicated financial formula
+ [x] Int f1 10 known result
+ [x] Int f1 11 no data result
+ [x] Int f1 12 insufficient data result
+ [x] Int f1 13 empty period handling
+ [x] Int f1 14 legacy analytics remains functional
+ [x] Int f1 15 tenant a cannot see tenant b
+ [x] Int f1 16 mysql certification
+ [x] Int f1 17 filter validation
+ [x] Int f1 18 query efficiency no n plus one
+ [x] Int f1 19 financial metric consistency
+ [x] Int f1 20 regression suite
+
+Intelligence Phase2Certification (Tests\Feature\IntelligencePhase2Certification)
+ [x] Int f2 01 foundation reuse
+ [x] Int f2 02 tenant isolation
+ [x] Int f2 03 tenant mismatch denied
+ [x] Int f2 04 rbac fail closed
+ [x] Int f2 05 timezone valid
+ [x] Int f2 06 timezone unresolved
+ [x] Int f2 07 orders read only
+ [x] Int f2 08 fulfillment read only
+ [x] Int f2 09 orders summary
+ [x] Int f2 10 status distribution
+ [x] Int f2 11 fulfillment distribution
+ [x] Int f2 12 timeline timezone correctness
+ [x] Int f2 13 channel provenance and unknown normalization
+ [x] Int f2 14 cancellation integrity
+ [x] Int f2 15 no data
+ [x] Int f2 16 known zero
+ [x] Int f2 17 provenance
+ [x] Int f2 18 no n plus one bounded query count
+ [x] Int f2 19 legacy regression
+ [x] Int f2 20 mysql 8 certification
+
+Intelligence Phase3_1Certification (Tests\Feature\IntelligencePhase3_1Certification)
+ [x] Int f3 01 authenticated access
+ [x] Int f3 02 unauthenticated equals 401
+ [x] Int f3 03 permission denied equals 403
+ [x] Int f3 04 tenant isolation
+ [x] Int f3 05 registered customers
+ [x] Int f3 06 buyer identities
+ [x] Int f3 07 buyer identities with non cancelled orders
+ [x] Int f3 08 repeat buyer identities by non cancelled orders
+ [x] Int f3 09 customer order value
+ [x] Int f3 10 customer product revenue
+ [x] Int f3 11 products count
+ [x] Int f3 12 products sold
+ [x] Int f3 13 units sold
+ [x] Int f3 14 product revenue
+ [x] Int f3 15 current product category
+ [x] Int f3 16 null canonical phone attribution
+ [x] Int f3 17 product id null unresolved identity
+ [x] Int f3 18 deleted product observation
+ [x] Int f3 19 timezone unresolved
+ [x] Int f3 20 currency unresolved
+ [x] Int f3 21 cancellation filter
+ [x] Int f3 22 no sale inference
+ [x] Int f3 23 no variant inference
+ [x] Int f3 24 read only dynamic evidence
+ [x] Int f3 25 read only static evidence
+ [x] Int f3 26 provenance integrity
+ [x] Int f3 27 historical snapshot integrity
+ [x] Int f3 28 explain index evidence
+ [x] Int f3 29 legacy phase 1 regression
+ [x] Int f3 30 legacy phase 2 regression
+
+Intelligence Product Certification (Tests\Feature\IntelligenceProductCertification)
+ [x] 01 product metric registry registration
+ [x] 02 historical price integrity
+ [x] 03 multi tenant isolation products
+ [x] 04 product variant integrity no duplication
+ [x] 05 product sales calculations
+ [x] 06 top products rankings
+ [x] 07 product performance period comparison
+ [x] 08 empty catalogue handling
+ [x] 09 read only zero mutations
+ [x] 10 authorization and rbac
+
+R4_05A_Http Attack Surface Containment (Tests\Feature\Security\R4_05A_HttpAttackSurfaceContainment)
+ [x] Removed routes are not registered
+ [x] Removed get routes respond 404
+ [x] Removed post routes respond 404
+ [x] Routes file contains no ddl or dev endpoints
+ [x] Gateway routes require authentication
+ [x] Admin control plane is not publicly accessible
+ [x] Health endpoints remain available
+ [x] Legitimate product routes remain registered
+

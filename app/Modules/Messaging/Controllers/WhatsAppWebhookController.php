@@ -22,7 +22,12 @@ class WhatsAppWebhookController extends Controller
         $token = $request->query('hub_verify_token', $request->query('hub.verify_token'));
         $challenge = $request->query('hub_challenge', $request->query('hub.challenge'));
 
-        $verifyToken = env('WHATSAPP_VERIFY_TOKEN', 'aiva_webhook_secret_token');
+        // R4-05B: El token se lee de configuración sin valor por defecto.
+        // Si no está configurado, la verificación falla de forma cerrada.
+        $verifyToken = config('aiva.whatsapp.verify_token') ?: env('WHATSAPP_VERIFY_TOKEN');
+        if (empty($verifyToken)) {
+            return response()->json(['error' => 'Webhook verify token no configurado en el servidor.'], 403);
+        }
 
         if (!empty($mode) && !empty($token)) {
             if ($mode === 'subscribe' && $token === $verifyToken) {

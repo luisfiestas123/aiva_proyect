@@ -15,19 +15,6 @@ class PlatformAdminMiddleware
         // 1. Verificar si hay usuario autenticado en guard 'platform' o guard por defecto
         $user = Auth::guard('platform')->user() ?? Auth::user();
 
-        if (!$user && app()->environment('local')) {
-            $user = PlatformUser::firstOrCreate(
-                ['email' => 'admin@aiva.com'],
-                [
-                    'name' => 'Super Administrator',
-                    'password' => '$2y$12$e8rO2zM4vS6J2H6J6H6J6e.g.1234567890',
-                    'role' => 'SUPERADMIN',
-                    'status' => 'ACTIVE'
-                ]
-            );
-            Auth::guard('platform')->login($user);
-        }
-
         if (!$user) {
             if ($request->expectsJson()) {
                 return response()->json(['error' => true, 'message' => 'Acceso no autenticado al Control Plane.'], 401);

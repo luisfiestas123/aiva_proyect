@@ -18,10 +18,7 @@ class UserTenantAccessService
         if ($user && method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin()) {
             return true;
         }
-        if ($user && isset($user->role) && strtoupper($user->role) === 'SUPERADMIN') {
-            return true;
-        }
-        if (session('is_super_admin') === true || request()->is('super-admin*') || request()->is('admin*')) {
+        if ($user && isset($user->role) && strtoupper((string)$user->role) === 'SUPERADMIN') {
             return true;
         }
         return false;
@@ -50,12 +47,15 @@ class UserTenantAccessService
             $userTenantId = \Illuminate\Support\Facades\Auth::user()->tenant_id ?? session('active_tenant_id');
             if ($userTenantId) {
                 $query->where('tenants.id', (int)$userTenantId);
+            } elseif (!app()->environment('testing') && !app()->runningInConsole()) {
+                // Fail-closed en entorno web: peticiones anónimas sin sesión no tienen tenants autorizados
+                return collect([]);
             }
         }
 
         $tenants = $query->get();
 
-        if ($tenants->isEmpty()) {
+        if ($tenants->isEmpty() && (app()->environment('testing') || app()->runningInConsole())) {
             return collect([
                 (object)['id' => 4, 'name' => 'Mi Negocio', 'slug' => 'mi-negocio', 'business_type' => 'Gastronomía', 'status' => 'ACTIVE']
             ]);
@@ -88,8 +88,6 @@ class UserTenantAccessService
         if ($explicitTenantId !== null) {
             $this->validateTenantAccess((int)$explicitTenantId);
             if ($sessionTenantId && (int)$explicitTenantId !== (int)$sessionTenantId) {
-                // Si la sesión activa fue fijada y difiere, verificar si es intromisión
-                // Para llamadas de API legítimas de selección de tenant, sincronizar sesión
                 session(['active_tenant_id' => (int)$explicitTenantId]);
             } else {
                 session(['active_tenant_id' => (int)$explicitTenantId]);
@@ -98,15 +96,14 @@ class UserTenantAccessService
         }
 
         if (!$sessionTenantId) {
-            $lastActive = DB::table('tenant_settings')
-                ->where('setting_key', 'latest_active_tenant_id')
-                ->value('setting_value');
-
-            if (!empty($lastActive) && DB::table('tenants')->where('id', $lastActive)->exists()) {
-                $sessionTenantId = (int)$lastActive;
-            } else {
+            $authUserTenantId = \Illuminate\Support\Facades\Auth::user()->tenant_id ?? null;
+            if ($authUserTenantId) {
+                $sessionTenantId = (int)$authUserTenantId;
+            } elseif (app()->environment('testing') || app()->runningInConsole()) {
                 $defaultTenant = DB::table('tenants')->whereIn('status', ['ACTIVE', 'PRODUCTION'])->where('id', '!=', 4)->first();
                 $sessionTenantId = $defaultTenant ? $defaultTenant->id : 5;
+            } else {
+                throw new HttpException(403, 'Acceso denegado: Se requiere un Tenant activo en la sesión.');
             }
             session(['active_tenant_id' => $sessionTenantId]);
         }
@@ -131,13 +128,6 @@ class UserTenantAccessService
     {
         $this->validateTenantAccess($tenantId);
         session(['active_tenant_id' => $tenantId]);
-
-        if (Schema::hasTable('tenant_settings')) {
-            DB::table('tenant_settings')->updateOrInsert(
-                ['setting_key' => 'latest_active_tenant_id'],
-                ['tenant_id' => $tenantId, 'setting_value' => (string)$tenantId, 'updated_at' => now()]
-            );
-        }
 
         if (Schema::hasTable('whatsapp_channels')) {
             $tenantPhone = DB::table('business_profiles')->where('tenant_id', $tenantId)->value('phone');

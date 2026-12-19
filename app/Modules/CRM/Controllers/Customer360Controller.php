@@ -16,8 +16,8 @@ class Customer360Controller extends Controller
 
     public function __construct()
     {
-        $this->crmService = new Customer360Service();
-        $this->tenantAccessService = new UserTenantAccessService();
+        $this->crmService = app(Customer360Service::class);
+        $this->tenantAccessService = app(UserTenantAccessService::class);
     }
 
     /**
@@ -28,33 +28,6 @@ class Customer360Controller extends Controller
         $tenantId = $this->tenantAccessService->requireActiveTenant($request->input('tenant_id') ? (int)$request->input('tenant_id') : null);
         $search = $request->input('search');
         $tag = $request->input('tag');
-
-        // Autocuración: Asegurar que la tabla sea compatible con M10
-        if (!DB::getSchemaBuilder()->hasColumn('customers', 'total_spent_amount')) {
-            DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-            DB::statement('DROP TABLE IF EXISTS customers;');
-            DB::statement('SET FOREIGN_KEY_CHECKS=1;');
-            DB::getSchemaBuilder()->create('customers', function (\Illuminate\Database\Schema\Blueprint $table) {
-                $table->id();
-                $table->uuid('uuid')->unique();
-                $table->unsignedBigInteger('tenant_id')->index();
-                $table->string('name');
-                $table->string('phone')->index();
-                $table->string('email')->nullable();
-                $table->string('preferred_channel')->default('WHATSAPP');
-                $table->integer('total_orders_count')->default(0);
-                $table->decimal('total_spent_amount', 12, 2)->default(0.00);
-                $table->string('favorite_product')->nullable();
-                $table->string('tag')->default('NUEVO');
-                $table->text('notes')->nullable();
-                $table->timestamp('last_order_at')->nullable();
-                $table->timestamps();
-                $table->unique(['tenant_id', 'phone']);
-            });
-        }
-
-        // Sincronizar automáticamente todos los clientes desde conversaciones y pedidos reales
-        $this->seedCustomersFromOrders($tenantId);
 
         $query = Customer::where('tenant_id', $tenantId);
 
@@ -120,29 +93,11 @@ class Customer360Controller extends Controller
     }
 
     /**
-     * Generar y sincronizar registros de clientes a partir de conversaciones y pedidos en tiempo real.
+     * @deprecated Desactivado por directiva AIVA-CRM-CUSTOMER-QUERY-IDEMPOTENCY-REMEDIATION-01.
+     * La sincronización heurística automática a partir de teléfonos violaba la pureza de consultas e identidad canónica.
      */
-    protected function seedCustomersFromOrders(int $tenantId)
+    protected function seedCustomersFromOrders(int $tenantId): void
     {
-        // 1. Sincronizar clientes desde Conversaciones
-        $conversations = DB::table('conversations')->where('tenant_id', $tenantId)->get();
-        foreach ($conversations as $c) {
-            if ($c->customer_phone) {
-                $customer = $this->crmService->getOrCreateCustomer($tenantId, $c->customer_phone, $c->customer_name ?? ('Cliente ' . substr($c->customer_phone, -4)));
-                $this->crmService->recalculateCustomerMetrics($tenantId, $customer->id);
-            }
-        }
-
-        // 2. Sincronizar clientes desde Pedidos
-        $orders = DB::table('orders')->where('tenant_id', $tenantId)->get();
-        $grouped = $orders->groupBy('customer_phone');
-
-        foreach ($grouped as $phone => $items) {
-            if ($phone) {
-                $first = $items->first();
-                $customer = $this->crmService->getOrCreateCustomer($tenantId, $phone, $first->customer_name ?? 'Cliente Registrado');
-                $this->crmService->recalculateCustomerMetrics($tenantId, $customer->id);
-            }
-        }
+        // No-op: Se prohíbe la creación o sincronización automática de identidades comerciales basada en coincidencia telefónica.
     }
 }

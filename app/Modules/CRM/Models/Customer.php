@@ -3,7 +3,9 @@
 namespace App\Modules\CRM\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
+use App\Modules\Orders\Models\Order;
 
 class Customer extends Model
 {
@@ -33,5 +35,10 @@ class Customer extends Model
                 $model->uuid = (string) Str::uuid();
             }
         });
+    }
+
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class, 'customer_id', 'id');
     }
 }

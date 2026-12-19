@@ -95,6 +95,11 @@ class MenuIngestionEngineIntegrationTest extends TestCase
     {
         $tenantId = 4;
         
+        // Limpiar datos del fixture previo para garantizar aislamiento
+        $catIds = DB::table('categories')->where('tenant_id', $tenantId)->where('normalized_name', 'fondos peruanos')->pluck('id');
+        DB::table('products')->where('tenant_id', $tenantId)->whereIn('category_id', $catIds)->delete();
+        DB::table('categories')->where('tenant_id', $tenantId)->where('normalized_name', 'fondos peruanos')->delete();
+
         $guardrailResult = new MenuGuardrailResultDTO(
             status: MenuGuardrailResultDTO::STATUS_ACCEPTED,
             globalConfidence: 0.96,
@@ -143,6 +148,11 @@ class MenuIngestionEngineIntegrationTest extends TestCase
     public function test_ga09_redis_recompilation_runs_strictly_after_commit(): void
     {
         $tenantId = 4;
+
+        // Limpiar datos del fixture previo para garantizar aislamiento
+        $catIds = DB::table('categories')->where('tenant_id', $tenantId)->where('normalized_name', 'postres tradicionales')->pluck('id');
+        DB::table('products')->where('tenant_id', $tenantId)->whereIn('category_id', $catIds)->delete();
+        DB::table('categories')->where('tenant_id', $tenantId)->where('normalized_name', 'postres tradicionales')->delete();
 
         $guardrailResult = new MenuGuardrailResultDTO(
             status: MenuGuardrailResultDTO::STATUS_ACCEPTED,

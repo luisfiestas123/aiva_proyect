@@ -14,7 +14,7 @@ class Customer360Controller extends Controller
 
     public function __construct()
     {
-        $this->crmService = new Customer360Service();
+        $this->crmService = app(Customer360Service::class);
     }
 
     /**
@@ -41,12 +41,6 @@ class Customer360Controller extends Controller
         }
 
         $customers = $query->orderByDesc('total_spent_amount')->get();
-
-        // Si no existen clientes para este tenant, poblar datos iniciales basados en pedidos reales
-        if ($customers->isEmpty()) {
-            $this->seedCustomersFromOrders($tenantId);
-            $customers = Customer::where('tenant_id', $tenantId)->orderByDesc('total_spent_amount')->get();
-        }
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -96,17 +90,9 @@ class Customer360Controller extends Controller
     }
 
     /**
-     * Generar registros iniciales de clientes a partir de pedidos existentes.
+     * @deprecated Desactivado por directiva AIVA-CRM-CUSTOMER-QUERY-IDEMPOTENCY-REMEDIATION-01.
      */
-    protected function seedCustomersFromOrders(int $tenantId)
+    protected function seedCustomersFromOrders(int $tenantId): void
     {
-        $orders = DB::table('orders')->where('tenant_id', $tenantId)->get();
-        $grouped = $orders->groupBy('customer_phone');
-
-        foreach ($grouped as $phone => $items) {
-            $first = $items->first();
-            $customer = $this->crmService->getOrCreateCustomer($tenantId, $phone, $first->customer_name ?? 'Cliente Registrado');
-            $this->crmService->recalculateCustomerMetrics($tenantId, $customer->id);
-        }
     }
 }

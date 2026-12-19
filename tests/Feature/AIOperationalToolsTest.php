@@ -17,6 +17,8 @@ class AIOperationalToolsTest extends TestCase
     {
         parent::setUp();
         (new MultiTenantTestSeeder())->run();
+        DB::table('orders')->where('tenant_id', 4)->where('order_number', 'ORD-M9-999')->delete();
+        DB::table('delivery_zones')->where('tenant_id', 4)->where('zone_name', 'Miraflores')->delete();
     }
 
     /** @test */
@@ -38,14 +40,15 @@ class AIOperationalToolsTest extends TestCase
         $this->assertEquals('+51 999 888 777', $infoRes['contact']['phone']);
 
         // 2. Probar GetDeliveryInfoTool
-        DeliveryZone::create([
-            'tenant_id' => $tenantId,
-            'zone_name' => 'Miraflores',
-            'delivery_fee' => 8.50,
-            'estimated_time_mins' => 35,
-            'min_order_amount' => 15.00,
-            'is_active' => true,
-        ]);
+        DeliveryZone::updateOrCreate(
+            ['tenant_id' => $tenantId, 'zone_name' => 'Miraflores'],
+            [
+                'delivery_fee' => 8.50,
+                'estimated_time_mins' => 35,
+                'min_order_amount' => 15.00,
+                'is_active' => true,
+            ]
+        );
 
         $deliveryRes = $gateway->dispatchTool($tenantId, 'get_delivery_info', ['zone_name' => 'Miraflores']);
         $this->assertTrue($deliveryRes['found']);

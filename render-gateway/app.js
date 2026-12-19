@@ -10,7 +10,12 @@ const app = express();
 app.use(express.json());
 
 const PORT = process.env.PORT || 3000;
-const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || 'aiva_secure_verify_token_2026';
+// R4-05B: Sin token por defecto. WHATSAPP_VERIFY_TOKEN es obligatorio en el entorno.
+const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || '';
+if (!VERIFY_TOKEN) {
+    console.error('❌ FATAL: WHATSAPP_VERIFY_TOKEN no está definido. El gateway no arrancará con un token por defecto.');
+    process.exit(1);
+}
 const GROQ_API_KEY = (process.env.GROQ_API_KEY || '').trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const OPENAI_API_KEY = (process.env.OPENAI_API_KEY || '').trim();

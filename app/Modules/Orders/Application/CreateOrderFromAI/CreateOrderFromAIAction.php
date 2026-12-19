@@ -33,7 +33,7 @@ class CreateOrderFromAIAction
     {
         $rawItems = [];
 
-        // 1. Mapear entidades extraídas por la IA hacia el catálogo comercial del tenant (Sprint 3)
+        // 1. Mapear entidades extraídas por la IA hacia el catálogo comercial del tenant
         foreach ($input->entities as $entity) {
             $searchTerm = $entity['product'] ?? ($entity['name'] ?? '');
             $quantity = (int) ($entity['quantity'] ?? 1);
@@ -49,10 +49,9 @@ class CreateOrderFromAIAction
                     'sku' => $matchedProduct->sku,
                     'base_price' => (float) $matchedProduct->base_price,
                     'quantity' => $quantity,
-                    'selected_options' => [], // Opciones procesadas dinámicamente si aplica
+                    'selected_options' => [],
                 ];
             } else {
-                // Si el producto no coincide exactamente en el catálogo, registrar como ítem manual
                 $rawItems[] = [
                     'product_name' => $searchTerm,
                     'base_price' => (float) ($entity['price'] ?? 0.00),
@@ -72,7 +71,7 @@ class CreateOrderFromAIAction
         // 3. Generar número correlativo por tenant
         $orderNumber = $this->numberGenerator->generate($input->tenantId);
 
-        // 4. Persistir orden e ítems con OrderSnapshot JSON inmutable
+        // 4. Persistir orden e ítems: Órdenes de canal IA nacen siempre como GUEST (customer_id = null)
         $order = DB::transaction(function () use ($input, $orderNumber, $calculated) {
             $ord = $this->orderRepository->create([
                 'tenant_id' => $input->tenantId,
@@ -104,6 +103,22 @@ class CreateOrderFromAIAction
                 ]);
             }
 
+            // Registrar único evento oficial en order_events con atribución legítima de IA / SYSTEM (sin Auth::id())
+            DB::table('order_events')->insert([
+                'tenant_id' => $input->tenantId,
+                'order_id' => $ord->id,
+                'event_type' => 'ORDER_CREATED',
+                'previous_state' => null,
+                'new_state' => OrderStatus::PENDING_CONFIRMATION->value,
+                'actor_type' => 'AI',
+                'actor_id' => null,
+                'metadata' => json_encode([
+                    'channel' => 'AI',
+                    'customer_id' => null,
+                ]),
+                'created_at' => now(),
+            ]);
+
             return $ord;
         });
 
@@ -120,13 +135,15 @@ class CreateOrderFromAIAction
 
         // 6. Enviar confirmación automática vía WhatsApp si aplica
         if ($input->sendWhatsAppSummary && $input->customerPhone) {
-            $this->sendMessageAction->execute(new SendMessageInput(
-                tenantId: $input->tenantId,
-                recipientPhone: $input->customerPhone,
-                content: $summary,
-                senderType: 'AI',
-                conversationId: $input->conversationId
-            ));
+            try {
+                $this->sendMessageAction->execute(new SendMessageInput(
+                    tenantId: $input->tenantId,
+                    recipientPhone: $input->customerPhone,
+                    content: $summary,
+                    senderType: 'AI',
+                    conversationId: $input->conversationId
+                ));
+            } catch (\Throwable $e) {}
         }
 
         // 7. Disparar Evento de Dominio

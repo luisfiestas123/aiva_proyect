@@ -20,5 +20,8 @@ Route::middleware([ResolveTenantContext::class])->group(function () {
 
         Route::patch('/orders/{uuid}/status', [OrderController::class, 'updateStatus'])
             ->middleware(RequirePermission::class . ':order:create');
+
+        Route::patch('/orders/{uuid}/customer', [OrderController::class, 'reassignCustomer'])
+            ->middleware(RequirePermission::class . ':order:reassign_customer');
     });
 });

@@ -24,6 +24,7 @@ class CompiledBusinessKnowledge
                 'generated_at' => $this->generatedAt,
             ],
             'payload' => $this->payload,
+            'products' => $this->payload['products'] ?? [],
         ];
     }
 

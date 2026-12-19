@@ -16,8 +16,8 @@ class CommerceCertificationReportController extends Controller
 
     public function __construct(?TenantLifecycleManager $lifecycleManager = null, ?BusinessHealthEngine $healthEngine = null)
     {
-        $this->lifecycleManager = $lifecycleManager ?? new TenantLifecycleManager();
-        $this->healthEngine = $healthEngine ?? new BusinessHealthEngine();
+        $this->lifecycleManager = $lifecycleManager ?? app(TenantLifecycleManager::class);
+        $this->healthEngine = $healthEngine ?? app(BusinessHealthEngine::class);
     }
 
     /**
@@ -25,7 +25,7 @@ class CommerceCertificationReportController extends Controller
      */
     public function index()
     {
-        $tenantId = (new \App\Modules\Tenant\Services\UserTenantAccessService())->requireActiveTenant();
+        $tenantId = app(\App\Modules\Tenant\Services\UserTenantAccessService::class)->requireActiveTenant();
         $tenant = DB::table('tenants')->where('id', $tenantId)->first();
         $lifecycle = $this->lifecycleManager->getLifecycleState($tenantId);
 

@@ -23,9 +23,9 @@ class BusinessKnowledgeController extends Controller
 
     public function __construct()
     {
-        $this->approvalService = new KnowledgeApprovalService();
-        $this->publishingService = new CatalogPublishingService();
-        $this->tenantAccessService = new UserTenantAccessService();
+        $this->approvalService = app(KnowledgeApprovalService::class);
+        $this->publishingService = app(CatalogPublishingService::class);
+        $this->tenantAccessService = app(UserTenantAccessService::class);
     }
 
     /**
@@ -68,12 +68,6 @@ class BusinessKnowledgeController extends Controller
     {
         $tenantId = $this->tenantAccessService->requireActiveTenant($request->input('tenant_id') ? (int)$request->input('tenant_id') : null);
         $instructions = trim($request->input('custom_ai_instructions', ''));
-
-        if (Schema::hasTable('business_profiles') && !Schema::hasColumn('business_profiles', 'custom_ai_instructions')) {
-            Schema::table('business_profiles', function (Blueprint $table) {
-                $table->text('custom_ai_instructions')->nullable();
-            });
-        }
 
         DB::table('business_profiles')->updateOrInsert(
             ['tenant_id' => $tenantId],

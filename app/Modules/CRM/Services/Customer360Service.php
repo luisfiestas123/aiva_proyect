@@ -33,6 +33,7 @@ class Customer360Service
 
     /**
      * Recalcular las métricas consolidadas del cliente (total pedidos, valor acumulado LTV, tag VIP).
+     * Autoridad relacional estricta: orders.customer_id = customers.id AND orders.tenant_id = customers.tenant_id
      */
     public function recalculateCustomerMetrics(int $tenantId, int $customerId): Customer
     {
@@ -40,17 +41,22 @@ class Customer360Service
 
         $orders = DB::table('orders')
             ->where('tenant_id', $tenantId)
-            ->where('customer_phone', $customer->phone)
+            ->where('customer_id', $customer->id)
             ->get();
 
         $totalOrders = $orders->count();
         $totalSpent = (float) $orders->sum('total_amount');
         $lastOrder = $orders->sortByDesc('id')->first();
 
-        // Determinar canal preferido
+        // Determinar canal preferido preservando valor existente si no hay evidencia canónica
         $whatsappCount = $orders->where('channel', 'WHATSAPP')->count();
         $posCount = $orders->where('channel', 'POS')->count();
-        $preferredChannel = $posCount > $whatsappCount ? 'POS' : 'WHATSAPP';
+        $preferredChannel = $customer->preferred_channel ?? 'WHATSAPP';
+        if ($posCount > $whatsappCount) {
+            $preferredChannel = 'POS';
+        } elseif ($whatsappCount > $posCount) {
+            $preferredChannel = 'WHATSAPP';
+        }
 
         // Determinar Tag de Fidelidad
         $tag = 'NUEVO';
@@ -80,7 +86,7 @@ class Customer360Service
 
         $orderHistory = DB::table('orders')
             ->where('tenant_id', $tenantId)
-            ->where('customer_phone', $customer->phone)
+            ->where('customer_id', $customer->id)
             ->orderByDesc('id')
             ->get();
 

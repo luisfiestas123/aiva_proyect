@@ -264,7 +264,7 @@ class CommercePilotController extends Controller
         // ---------------------------------------------------------------------
         // PASO 7: CUSTOMER 360 CRM Y RECALCULO DE LTV EN VIVO
         // ---------------------------------------------------------------------
-        $crmService = new Customer360Service();
+        $crmService = app(Customer360Service::class);
         $customer = $crmService->getOrCreateCustomer($tenantId, $phoneCustomer, $customerName);
         $crmService->recalculateCustomerMetrics($tenantId, $customer->id);
         $profile360 = $crmService->getCustomer360Profile($tenantId, $customer->id);

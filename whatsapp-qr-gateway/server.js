@@ -115,7 +115,12 @@ const sessionArg = args.find(a => a.startsWith('--session='))?.split('=')[1] || 
 const tenantArg = sessionArg;
 
 const LARAVEL_API_URL = (process.env.AIVA_LARAVEL_API || 'http://127.0.0.1:8000').trim();
-const GATEWAY_SECRET = (process.env.AIVA_GATEWAY_SECRET || 'aiva_qr_gateway_master_secret_2026').trim();
+// R4-05B: Sin secreto por defecto. AIVA_GATEWAY_SECRET es obligatorio en el entorno.
+const GATEWAY_SECRET = (process.env.AIVA_GATEWAY_SECRET || '').trim();
+if (!GATEWAY_SECRET) {
+    console.error('❌ FATAL: La variable de entorno AIVA_GATEWAY_SECRET no está definida. El gateway no arrancará con un secreto por defecto.');
+    process.exit(1);
+}
 const OUTBOUND_PORT = process.env.GATEWAY_OUTBOUND_PORT || 3000;
 
 console.log('---------------------------------------------------------');

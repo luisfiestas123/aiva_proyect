@@ -174,16 +174,6 @@ class CoreCertificationController extends Controller
         // ---------------------------------------------------------------------
         // 🟡 P5 — ORDER 4D ENGINE
         // ---------------------------------------------------------------------
-        if (!DB::getSchemaBuilder()->hasColumn('orders', 'payment_status')) {
-            DB::statement("ALTER TABLE orders ADD COLUMN payment_status VARCHAR(50) DEFAULT 'PENDING'");
-        }
-        if (!DB::getSchemaBuilder()->hasColumn('orders', 'fulfillment_status')) {
-            DB::statement("ALTER TABLE orders ADD COLUMN fulfillment_status VARCHAR(50) DEFAULT 'PENDING'");
-        }
-        if (!DB::getSchemaBuilder()->hasColumn('orders', 'attention_status')) {
-            DB::statement("ALTER TABLE orders ADD COLUMN attention_status VARCHAR(50) DEFAULT 'AI_MANAGED'");
-        }
-
         $orderNumber = 'ORD-CERT-4D-' . rand(1000, 9999);
         $orderId = DB::table('orders')->insertGetId([
             'uuid' => (string) Str::uuid(),
@@ -238,7 +228,7 @@ class CoreCertificationController extends Controller
         // ---------------------------------------------------------------------
         // 🟡 P8 — CUSTOMER 360 LTV TRACEABILITY
         // ---------------------------------------------------------------------
-        $crmService = new Customer360Service();
+        $crmService = app(Customer360Service::class);
         $cust = $crmService->getOrCreateCustomer($tenant4, $phoneTest, 'Cliente 4D Test');
         $profile = $crmService->getCustomer360Profile($tenant4, $cust->id);
 

@@ -24,6 +24,54 @@ class CommerceExpansionPR14PR23Test extends TestCase
         $this->availabilityTool = new GetProductAvailabilityTool($this->stockManager);
         $this->infoTool = new GetProductInfoTool();
         $this->voucherEngine = new PaymentVoucherEngine();
+
+        // Asegurar existencia de tenant 4, categoría y producto 1
+        DB::table('tenants')->updateOrInsert(['id' => 4], [
+            'uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'name' => 'Donuts Fs',
+            'slug' => 'donuts-fs',
+            'business_type' => 'Gastronomía',
+            'country' => 'PE',
+            'currency' => 'PEN',
+            'timezone' => 'America/Lima',
+            'status' => 'ACTIVE',
+        ]);
+
+        $catId = DB::table('categories')->where('tenant_id', 4)->value('id');
+        if (!$catId) {
+            $catId = DB::table('categories')->insertGetId([
+                'uuid' => (string) \Illuminate\Support\Str::uuid(),
+                'tenant_id' => 4,
+                'name' => 'Postres',
+                'slug' => 'postres',
+                'status' => 'ACTIVE',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        DB::table('products')->updateOrInsert(['id' => 1], [
+            'uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'tenant_id' => 4,
+            'category_id' => $catId,
+            'name' => 'Dona Glaseada',
+            'slug' => 'dona-glaseada',
+            'base_price' => 5.00,
+            'status' => 'ACTIVE',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // Limpiar registros de prueba previos
+        if (\Illuminate\Support\Facades\Schema::hasTable('payment_vouchers')) {
+            DB::table('payment_vouchers')->where('tenant_id', 4)->delete();
+        }
+        if (\Illuminate\Support\Facades\Schema::hasTable('daily_stocks')) {
+            DB::table('daily_stocks')->where('tenant_id', 4)->where('product_id', 1)->delete();
+        }
+        if (\Illuminate\Support\Facades\Schema::hasTable('orders')) {
+            DB::table('orders')->where('tenant_id', 4)->whereIn('id', [100, 101])->delete();
+        }
     }
 
     /**
@@ -54,6 +102,9 @@ class CommerceExpansionPR14PR23Test extends TestCase
     {
         $tenantId = 4;
         $productId = 1;
+
+        // Inicializar stock a 30 antes de reservar
+        $this->stockManager->getOrInitializeDailyStock($tenantId, $productId, date('Y-m-d'), 30);
 
         // Reservar 5 unidades
         $res = $this->stockManager->reserveStock($tenantId, $productId, 5);
@@ -117,6 +168,22 @@ class CommerceExpansionPR14PR23Test extends TestCase
     {
         $tenantId = 4;
         $orderId = 100;
+
+        // Asegurar orden previa para el comprobante
+        DB::table('orders')->updateOrInsert(['id' => $orderId], [
+            'uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'tenant_id' => $tenantId,
+            'order_number' => 'ORD-TEST-PR19-100',
+            'customer_name' => 'Luis Fiestas',
+            'customer_phone' => '977149110',
+            'subtotal' => 38.00,
+            'total_amount' => 38.00,
+            'status' => 'AWAITING_PAYMENT',
+            'payment_status' => 'PENDING',
+            'fulfillment_status' => 'PENDING',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
         // Registrar cuenta de pago destino configurada
         DB::table('payment_destinations')->updateOrInsert(

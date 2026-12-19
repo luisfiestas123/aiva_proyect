@@ -32,5 +32,6 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="AIVA_GATEWAY_SECRET" value="aiva_qr_gateway_master_secret_2026"/>
     </php>
 </phpunit>

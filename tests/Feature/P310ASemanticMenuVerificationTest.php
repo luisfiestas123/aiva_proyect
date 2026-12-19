@@ -81,7 +81,25 @@ class P310ASemanticMenuVerificationTest extends TestCase
         $tenantId = 10;
         $docId = 'doc_fixture_' . rand(1000, 9999);
 
+        // Asegurar existencia del tenant 10 para cumplir FK de catalog_versions
+        DB::table('tenants')->updateOrInsert(
+            ['id' => $tenantId],
+            [
+                'uuid' => (string) Str::uuid(),
+                'name' => 'Restaurante Semántico Test',
+                'slug' => 'restaurante-semantico-test',
+                'business_type' => 'Gastronomía / Restaurante',
+                'country' => 'PE',
+                'currency' => 'PEN',
+                'timezone' => 'America/Lima',
+                'status' => 'ACTIVE',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]
+        );
+
         // Limpiar datos del tenant de prueba
+        DB::table('catalog_versions')->where('tenant_id', $tenantId)->delete();
         DB::table('menu_groups')->where('tenant_id', $tenantId)->delete();
         DB::table('raw_menu_evidences')->where('tenant_id', $tenantId)->delete();
         DB::table('canonical_catalogs')->where('tenant_id', $tenantId)->delete();

@@ -13,7 +13,7 @@ class OperationsCenterController extends Controller
 
     public function __construct()
     {
-        $this->tenantAccessService = new UserTenantAccessService();
+        $this->tenantAccessService = app(UserTenantAccessService::class);
     }
 
     /**
@@ -63,28 +63,39 @@ class OperationsCenterController extends Controller
             $dateFilter = ($todayCount > 0) ? 'TODAY' : 'ALL';
         }
 
-        $query = DB::table('orders')->where('tenant_id', $tenantId);
+        $query = DB::table('orders')
+            ->leftJoin('customers', function ($join) {
+                $join->on('customers.id', '=', 'orders.customer_id')
+                     ->on('customers.tenant_id', '=', 'orders.tenant_id');
+            })
+            ->where('orders.tenant_id', $tenantId)
+            ->select(
+                'orders.*',
+                'customers.uuid as customer_uuid',
+                'customers.name as customer_registered_name',
+                'customers.phone as customer_registered_phone'
+            );
 
         if ($dateFilter === 'TODAY') {
-            $query->whereDate('created_at', now()->toDateString());
+            $query->whereDate('orders.created_at', now()->toDateString());
         } elseif ($dateFilter !== 'ALL' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFilter)) {
-            $query->whereDate('created_at', $dateFilter);
+            $query->whereDate('orders.created_at', $dateFilter);
         }
 
         // Pedidos agrupados por Zonas Geográficas de Delivery (excluyendo cancelados)
         $deliveryOrders = (clone $query)
-            ->where('order_type', 'DELIVERY')
-            ->where('status', '!=', 'CANCELLED')
-            ->where('fulfillment_status', '!=', 'CANCELLED')
-            ->whereNotNull('delivery_zone')
-            ->orderByDesc('id')
+            ->where('orders.order_type', 'DELIVERY')
+            ->where('orders.status', '!=', 'CANCELLED')
+            ->where('orders.fulfillment_status', '!=', 'CANCELLED')
+            ->whereNotNull('orders.delivery_zone')
+            ->orderByDesc('orders.id')
             ->get();
 
         $ordersByZone = $deliveryOrders->groupBy('delivery_zone');
 
         // Todos los pedidos filtrados por la fecha seleccionada
         $allOrders = (clone $query)
-            ->orderByDesc('id')
+            ->orderByDesc('orders.id')
             ->limit(100)
             ->get();
 

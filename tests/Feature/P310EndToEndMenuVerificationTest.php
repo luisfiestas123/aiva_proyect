@@ -159,16 +159,21 @@ class P310EndToEndMenuVerificationTest extends TestCase
         $this::assertEquals('UNRESOLVED_PRODUCT', $resUnresolved['status']);
 
         // Caso B: Ambiguo -> AMBIGUOUS_PRODUCT
-        // Insertar 2 variantes con el mismo normalized_name para probar ambigüedad
-        $catId = DB::table('categories')->where('tenant_id', $tenantId)->value('id') ?? DB::table('categories')->insertGetId([
-            'uuid' => (string) Str::uuid(), 'tenant_id' => $tenantId, 'name' => 'Pollos', 'slug' => 'pollos', 'normalized_name' => 'pollos', 'created_at' => now(), 'updated_at' => now()
+        // Insertar 2 variantes en distintas categorías con el mismo normalized_name para probar ambigüedad
+        DB::table('products')->where('tenant_id', $tenantId)->where('normalized_name', 'pollo ambiguo')->delete();
+
+        $cat1 = DB::table('categories')->insertGetId([
+            'uuid' => (string) Str::uuid(), 'tenant_id' => $tenantId, 'name' => 'Pollos Cat 1', 'slug' => 'pollos-cat-1-' . rand(100, 999), 'normalized_name' => 'pollos cat 1', 'created_at' => now(), 'updated_at' => now()
+        ]);
+        $cat2 = DB::table('categories')->insertGetId([
+            'uuid' => (string) Str::uuid(), 'tenant_id' => $tenantId, 'name' => 'Pollos Cat 2', 'slug' => 'pollos-cat-2-' . rand(100, 999), 'normalized_name' => 'pollos cat 2', 'created_at' => now(), 'updated_at' => now()
         ]);
 
         DB::table('products')->insert([
-            'uuid' => (string) Str::uuid(), 'tenant_id' => $tenantId, 'category_id' => $catId, 'name' => 'Pollo Broaster 1', 'slug' => 'pollo-1', 'normalized_name' => 'pollo ambiguo', 'base_price' => 15.00, 'status' => 'ACTIVE', 'created_at' => now(), 'updated_at' => now()
+            'uuid' => (string) Str::uuid(), 'tenant_id' => $tenantId, 'category_id' => $cat1, 'name' => 'Pollo Broaster 1', 'slug' => 'pollo-1-' . rand(100, 999), 'normalized_name' => 'pollo ambiguo', 'base_price' => 15.00, 'status' => 'ACTIVE', 'created_at' => now(), 'updated_at' => now()
         ]);
         DB::table('products')->insert([
-            'uuid' => (string) Str::uuid(), 'tenant_id' => $tenantId, 'category_id' => $catId, 'name' => 'Pollo Broaster 2', 'slug' => 'pollo-2', 'normalized_name' => 'pollo ambiguo', 'base_price' => 18.00, 'status' => 'ACTIVE', 'created_at' => now(), 'updated_at' => now()
+            'uuid' => (string) Str::uuid(), 'tenant_id' => $tenantId, 'category_id' => $cat2, 'name' => 'Pollo Broaster 2', 'slug' => 'pollo-2-' . rand(100, 999), 'normalized_name' => 'pollo ambiguo', 'base_price' => 18.00, 'status' => 'ACTIVE', 'created_at' => now(), 'updated_at' => now()
         ]);
 
         $resAmbiguous = $this->orderParser->syncCommercialOrder($tenantId, '987654321', 'Cliente Test', [

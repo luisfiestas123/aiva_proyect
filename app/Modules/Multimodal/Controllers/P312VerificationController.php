@@ -37,10 +37,10 @@ class P312VerificationController extends Controller
         $results = [];
         $targetGates = $request->query('gate') ? explode(',', strtolower($request->query('gate'))) : ['v1','v2','v3','v4','v5','v6','v7','v8','v9','v10','v11','v12'];
 
-        $ingestionService = new VisualAssetIngestionService();
-        $parserService = new VisualSemanticParserService();
-        $reconciliationService = new VisualCatalogReconciliationService();
-        $memoryService = new PersistentVisualMemoryService();
+        $ingestionService = app(VisualAssetIngestionService::class);
+        $parserService = app(VisualSemanticParserService::class);
+        $reconciliationService = app(VisualCatalogReconciliationService::class);
+        $memoryService = app(PersistentVisualMemoryService::class);
 
         try {
             // ══════════════════════════════════════════════════════════════════
