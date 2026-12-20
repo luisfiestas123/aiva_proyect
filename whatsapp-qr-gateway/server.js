@@ -354,7 +354,7 @@ client.on('message', async (msg) => {
                     'Authorization': `Bearer ${GATEWAY_SECRET}`,
                     'Content-Type': 'application/json'
                 },
-                timeout: 20000
+                timeout: 60000
             }
         );
 

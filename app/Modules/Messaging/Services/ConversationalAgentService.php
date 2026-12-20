@@ -78,45 +78,58 @@ class ConversationalAgentService
         $usedModel = $models[0] ?? 'agent';
 
         try {
-            for ($round = 0; $round < 5; $round++) {
+            $buildReply = function (string $reply) use ($usedModel, &$didAdd) {
+                $reply = preg_replace('/\[\s*(?:imagen|img|image|foto|photo|picture)\b[^\]]*\]/iu', '', trim($reply));
+                $reply = trim(preg_replace('/[ \t]{2,}/', ' ', (string)$reply));
+                if ($reply === '') {
+                    $reply = !empty($this->pendingAttachments) ? 'Te comparto la imagen solicitada.' : '¿Te ayudo con algo más?';
+                }
+                return [
+                    'reply_text' => $reply,
+                    'used_model' => $usedModel,
+                    'did_add' => $didAdd,
+                    'attachments' => $this->pendingAttachments,
+                    'media_url' => $this->pendingAttachments[0]['url'] ?? null,
+                ];
+            };
+
+            $maxRounds = 4;
+            $toolSeen = [];
+            \Illuminate\Support\Facades\Log::info("[Agent] start tenant={$tenantId} conv={$conversationId} model={$usedModel}");
+
+            for ($round = 0; $round < $maxRounds; $round++) {
+                $lastRound = ($round === $maxRounds - 1);
+                $payload = [
+                    'model' => $usedModel,
+                    'messages' => $messages,
+                    'temperature' => 0.4,
+                ];
+                // En la última ronda forzamos un cierre de texto (sin herramientas).
+                if (!$lastRound) {
+                    $payload['tools'] = $tools;
+                    $payload['tool_choice'] = 'auto';
+                }
+
                 $resp = Http::withHeaders([
                     'Authorization' => 'Bearer ' . $apiKey,
                     'Content-Type' => 'application/json',
-                ])->timeout(20)->post($endpoint, [
-                    'model' => $usedModel,
-                    'messages' => $messages,
-                    'tools' => $tools,
-                    'tool_choice' => 'auto',
-                    'temperature' => 0.4,
-                ]);
+                ])->timeout(10)->post($endpoint, $payload);
 
                 if (!$resp->successful()) {
-                    Log::warning('Agent LLM call failed: ' . $resp->status() . ' ' . $resp->body());
-                    return null;
+                    Log::warning('[Agent] LLM call failed r' . $round . ': ' . $resp->status() . ' ' . substr($resp->body(), 0, 300));
+                    // Si ya habíamos encolado una imagen, devolvemos algo útil en vez de null.
+                    return !empty($this->pendingAttachments) ? $buildReply('Te comparto la imagen solicitada.') : null;
                 }
 
                 $data = $resp->json();
                 $choice = $data['choices'][0]['message'] ?? null;
-                if (!$choice) return null;
+                if (!$choice) return !empty($this->pendingAttachments) ? $buildReply('') : null;
 
                 $toolCalls = $choice['tool_calls'] ?? [];
                 if (empty($toolCalls)) {
-                    $reply = trim((string)($choice['content'] ?? ''));
-                    if ($reply === '') return null;
-                    // Limpieza defensiva: eliminar marcadores de imagen simulados.
-                    $reply = preg_replace('/\[\s*(?:imagen|img|image|foto|photo|picture)\b[^\]]*\]/iu', '', $reply);
-                    $reply = trim(preg_replace('/[ \t]{2,}/', ' ', $reply));
-                    if ($reply === '') $reply = '¿Te ayudo con algo más?';
-                    return [
-                        'reply_text' => $reply,
-                        'used_model' => $usedModel,
-                        'did_add' => $didAdd,
-                        'attachments' => $this->pendingAttachments,
-                        'media_url' => $this->pendingAttachments[0]['url'] ?? null,
-                    ];
+                    return $buildReply((string)($choice['content'] ?? ''));
                 }
 
-                // Registrar el turno assistant con los tool_calls.
                 $messages[] = [
                     'role' => 'assistant',
                     'content' => $choice['content'] ?? '',
@@ -128,6 +141,20 @@ class ConversationalAgentService
                     $argsRaw = $tc['function']['arguments'] ?? '{}';
                     $args = json_decode($argsRaw, true);
                     if (!is_array($args)) $args = [];
+
+                    // Anti-repetición: no ejecutar la misma herramienta con los mismos args más de 2 veces.
+                    $sig = $fn . '|' . json_encode($args);
+                    $toolSeen[$sig] = ($toolSeen[$sig] ?? 0) + 1;
+                    if ($toolSeen[$sig] > 2) {
+                        $messages[] = [
+                            'role' => 'tool',
+                            'tool_call_id' => $tc['id'] ?? ('call_' . $round),
+                            'content' => json_encode(['nota' => 'ya_ejecutado_responde_al_cliente'], JSON_UNESCAPED_UNICODE),
+                        ];
+                        continue;
+                    }
+
+                    \Illuminate\Support\Facades\Log::info("[Agent] tool={$fn} args={$argsRaw}");
                     [$result, $added] = $this->execTool($tenantId, $conversationId, $fn, $args);
                     if ($added) $didAdd = true;
                     $messages[] = [
@@ -137,8 +164,8 @@ class ConversationalAgentService
                     ];
                 }
             }
-            // Si agotó rondas sin respuesta final, pedir un cierre textual.
-            return null;
+            // No debería llegar aquí; por si acaso, cierre seguro.
+            return $buildReply('');
         } catch (\Throwable $e) {
             Log::error('ConversationalAgentService error: ' . $e->getMessage());
             return null;
