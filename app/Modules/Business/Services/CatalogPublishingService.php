@@ -22,33 +22,33 @@ class CatalogPublishingService
             $publishedCount = 0;
             $publishedProducts = [];
 
+            // Punto ÚNICO de escritura, compartido con la aprobación/importación: respeta
+            // el SKU, costo, stock, compatibilidad y atributos REALES extraídos del Excel.
+            $upsert = new ProductUpsertService();
+
             foreach ($approvedItems as $item) {
-                $sku = 'SKU-' . strtoupper(Str::random(6));
-                
-                DB::table('products')->updateOrInsert(
-                    [
-                        'tenant_id' => $tenantId,
-                        'name' => $item->detected_name,
-                    ],
-                    [
-                        'uuid' => (string) Str::uuid(),
-                        'normalized_name' => strtolower(trim($item->detected_name)),
-                        'slug' => Str::slug($item->detected_name),
-                        'description' => $item->detected_description ?? 'Producto extraído y publicado desde AIVA Knowledge Hub.',
-                        'base_price' => $item->detected_price ?? 0.00,
-                        'stock' => 10,
-                        'status' => 'ACTIVE',
-                        'sku' => $sku,
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]
-                );
+                $meta = is_array($item->extracted_metadata) ? $item->extracted_metadata : [];
+                $compatibility = !empty($meta['compatibility']) ? [$meta['compatibility']] : null;
+                $attrOnly = array_intersect_key($meta, array_flip(['brand', 'model', 'material', 'color', 'presentation']));
+
+                $upsert->upsert($tenantId, [
+                    'name' => $item->detected_name,
+                    'category' => (string)($item->detected_category ?? ''),
+                    'sku' => (string)($meta['sku'] ?? ''),
+                    'price' => (float)($item->detected_price ?? 0.0),
+                    'cost' => $meta['cost'] ?? null,
+                    'stock' => $meta['stock'] ?? ($item->detected_stock ?? null),
+                    'description' => $item->detected_description ?? 'Producto oficial publicado desde Knowledge Hub.',
+                    'compatibility' => $compatibility,
+                    'attributes' => !empty($attrOnly) ? $attrOnly : null,
+                ]);
 
                 $publishedCount++;
                 $publishedProducts[] = [
                     'name' => $item->detected_name,
                     'price' => $item->detected_price,
                     'category' => $item->detected_category,
+                    'sku' => $meta['sku'] ?? null,
                 ];
             }
 

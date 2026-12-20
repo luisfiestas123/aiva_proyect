@@ -22,6 +22,9 @@ class ConversationalAgentService
 {
     protected ConversationStateManager $state;
 
+    /** Imágenes de producto a enviar junto a la respuesta (las despacha el gateway). */
+    protected array $pendingAttachments = [];
+
     public function __construct()
     {
         $this->state = new ConversationStateManager();
@@ -98,7 +101,13 @@ class ConversationalAgentService
                 if (empty($toolCalls)) {
                     $reply = trim((string)($choice['content'] ?? ''));
                     if ($reply === '') return null;
-                    return ['reply_text' => $reply, 'used_model' => $usedModel, 'did_add' => $didAdd];
+                    return [
+                        'reply_text' => $reply,
+                        'used_model' => $usedModel,
+                        'did_add' => $didAdd,
+                        'attachments' => $this->pendingAttachments,
+                        'media_url' => $this->pendingAttachments[0]['url'] ?? null,
+                    ];
                 }
 
                 // Registrar el turno assistant con los tool_calls.
@@ -184,6 +193,20 @@ class ConversationalAgentService
             [
                 'type' => 'function',
                 'function' => [
+                    'name' => 'enviar_foto_producto',
+                    'description' => 'Envía al cliente la foto de un producto por WhatsApp usando su SKU exacto. Úsalo cuando el cliente pida ver una imagen/foto de un producto.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'sku' => ['type' => 'string', 'description' => 'SKU exacto del producto cuya foto se enviará.'],
+                        ],
+                        'required' => ['sku'],
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
                     'name' => 'ver_carrito',
                     'description' => 'Devuelve los ítems actuales del pedido del cliente y el total acumulado.',
                     'parameters' => ['type' => 'object', 'properties' => (object)[]],
@@ -203,6 +226,9 @@ class ConversationalAgentService
         }
         if ($fn === 'ver_carrito') {
             return [$this->viewCart($tenantId, $conversationId), false];
+        }
+        if ($fn === 'enviar_foto_producto') {
+            return [$this->queueProductPhoto($tenantId, (string)($args['sku'] ?? '')), false];
         }
         return [['error' => 'herramienta_desconocida'], false];
     }
@@ -275,5 +301,49 @@ class ConversationalAgentService
             'items' => $cart['items'] ?? [],
             'total' => (float)($cart['subtotal'] ?? 0),
         ];
+    }
+
+    /** Encola la foto del producto (por SKU) para que el gateway la envíe junto a la respuesta. */
+    protected function queueProductPhoto(int $tenantId, string $sku): array
+    {
+        $sku = trim($sku);
+        if ($sku === '') return ['ok' => false, 'motivo' => 'sku_vacio'];
+
+        $p = DB::table('products')->where('tenant_id', $tenantId)->where('sku', $sku)->first();
+        if (!$p) return ['ok' => false, 'motivo' => 'sku_no_encontrado', 'sku' => $sku];
+
+        // Imagen principal: de la galería (product_images) o del campo image_path.
+        $imgPath = null;
+        if (\Illuminate\Support\Facades\Schema::hasTable('product_images')) {
+            $img = DB::table('product_images')
+                ->where('tenant_id', $tenantId)->where('product_id', $p->id)
+                ->orderByDesc('is_primary')->orderBy('position')->orderBy('id')->first();
+            if ($img) $imgPath = $img->image_path;
+        }
+        if (!$imgPath) {
+            $imgPath = $p->image_path ?? null;
+        }
+        if (!$imgPath) {
+            return ['ok' => false, 'motivo' => 'sin_imagen', 'sku' => $sku, 'nombre' => $p->name];
+        }
+
+        // Normalizar a ruta relativa /uploads/... (el gateway la resuelve contra public/).
+        $rel = $imgPath;
+        if (is_string($imgPath) && str_contains($imgPath, '/uploads/')) {
+            $rel = substr($imgPath, strpos($imgPath, '/uploads/'));
+        }
+
+        // Evitar duplicados.
+        foreach ($this->pendingAttachments as $a) {
+            if (($a['url'] ?? null) === $rel) {
+                return ['ok' => true, 'enviando' => $p->name, 'nota' => 'ya_en_cola'];
+            }
+        }
+        $this->pendingAttachments[] = [
+            'url' => $rel,
+            'file_path' => $rel,
+            'caption' => $p->name,
+        ];
+        return ['ok' => true, 'enviando' => $p->name, 'sku' => $sku];
     }
 }

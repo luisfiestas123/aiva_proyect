@@ -304,10 +304,20 @@ class ProductImageController extends Controller
             $matched[] = ['sku' => $product->sku, 'name' => $product->name, 'file' => $origName];
         }
 
+        // Si hubo archivos sin coincidencia, devolver una muestra de SKUs reales para guiar al usuario.
+        $availableSkus = [];
+        if (!empty($unmatched)) {
+            $availableSkus = DB::table('products')
+                ->where('tenant_id', $tenantId)
+                ->whereNotNull('sku')->where('sku', '!=', '')
+                ->orderBy('name')->limit(30)->pluck('sku')->toArray();
+        }
+
         return response()->json([
             'status' => 'SUCCESS',
             'matched' => $matched,
             'unmatched' => $unmatched,
+            'available_skus' => $availableSkus,
             'message' => count($matched) . ' emparejada(s), ' . count($unmatched) . ' sin coincidencia.',
         ]);
     }

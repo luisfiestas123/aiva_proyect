@@ -730,10 +730,14 @@ class TenantBrainController extends Controller
                 ]);
                 if ($agentRes && !empty($agentRes['reply_text'])) {
                     $agentReply = $agentRes['reply_text'];
+                    $agentAttachments = is_array($agentRes['attachments'] ?? null) ? $agentRes['attachments'] : [];
+                    $agentMediaUrl = $agentRes['media_url'] ?? null;
                     $this->conversationDomainService->recordMessage($tenantId, $conversation->id, 'AI', $agentReply, [
                         'provider' => 'agent',
                         'model' => $agentRes['used_model'] ?? 'agent',
                         'did_add' => $agentRes['did_add'] ?? false,
+                        'attachments' => $agentAttachments,
+                        'media_url' => $agentMediaUrl,
                     ]);
                     try {
                         $outgoingDTO = new \App\Modules\Messaging\DTOs\OutgoingWhatsAppMessageDTO(
@@ -749,9 +753,9 @@ class TenantBrainController extends Controller
                         'phone' => $cleanPhone,
                         'jid' => $formattedJid,
                         'reply_text' => $agentReply,
-                        'intent' => 'AGENT',
-                        'attachments' => [],
-                        'media_url' => null,
+                        'intent' => !empty($agentAttachments) ? 'REQUEST_MEDIA' : 'AGENT',
+                        'attachments' => $agentAttachments,
+                        'media_url' => $agentMediaUrl,
                         'latency_ms' => $latencyMs,
                         'model' => 'aiva-conversational-agent',
                     ]);

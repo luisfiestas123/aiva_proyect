@@ -196,7 +196,11 @@
             if (data.status === 'SUCCESS') {
                 const m = (data.matched || []).map(x => `✅ ${x.file} → ${x.sku} (${x.name})`).join('<br>');
                 const u = (data.unmatched || []).map(x => `⚠️ ${x} — sin coincidencia`).join('<br>');
-                box.innerHTML = `<div class="text-emerald-500">${m || ''}</div><div class="text-amber-500 mt-1">${u || ''}</div>`;
+                let hint = '';
+                if ((data.unmatched || []).length && (data.available_skus || []).length) {
+                    hint = `<div class="mt-2 text-slate-400">El nombre del archivo debe ser exactamente un SKU existente. SKUs disponibles:<br><span class="text-slate-300 font-mono">${data.available_skus.join(', ')}</span></div>`;
+                }
+                box.innerHTML = `<div class="text-emerald-500">${m || ''}</div><div class="text-amber-500 mt-1">${u || ''}</div>${hint}`;
             } else {
                 box.innerHTML = '<span class="text-rose-400">Error: ' + (data.message || '') + '</span>';
             }
