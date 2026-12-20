@@ -60,8 +60,9 @@ class ConversationalAgentService
             . ($catalogLink !== '' ? "- Enlace del catálogo virtual: {$catalogLink} (compártelo si lo piden).\n" : '')
             . "- Responde natural, cercano y breve, como un vendedor humano por WhatsApp. No repitas preguntas ya respondidas.\n";
 
-        $messages = [['role' => 'system', 'content' => $systemPrompt . $toolsInstruction]];
-        foreach ($history->take(-16) as $m) {
+        $memory = $this->buildMemoryContext($tenantId, $conversationId, (string)($ctx['customer_name'] ?? ''));
+        $messages = [['role' => 'system', 'content' => $systemPrompt . $toolsInstruction . $memory]];
+        foreach ($history->take(-24) as $m) {
             $role = $m->sender_type === 'CUSTOMER' ? 'user' : 'assistant';
             $content = trim(preg_replace('#https?://[^\s]+#', '', (string)$m->content));
             if ($content === '') $content = (string)$m->content;
@@ -334,6 +335,48 @@ class ConversationalAgentService
             'items' => $cart['items'] ?? [],
             'total' => (float)($cart['subtotal'] ?? 0),
         ];
+    }
+
+    /**
+     * Resumen de memoria de la conversación para dar continuidad (hilo del tema):
+     * cliente, pedido en curso y último producto consultado.
+     */
+    protected function buildMemoryContext(int $tenantId, string $conversationId, string $customerName = ''): string
+    {
+        $parts = [];
+        if (trim($customerName) !== '') {
+            $parts[] = "Cliente: " . trim($customerName) . ".";
+        }
+
+        try {
+            $cart = $this->state->getCart($tenantId, $conversationId);
+            $items = $cart['items'] ?? [];
+            if (!empty($items)) {
+                $lines = [];
+                foreach ($items as $it) {
+                    $n = $it['name'] ?? 'ítem';
+                    $q = $it['quantity'] ?? 1;
+                    $lines[] = "{$q}x {$n}";
+                }
+                $parts[] = "Pedido en curso: " . implode(', ', $lines)
+                    . ". Total: S/ " . number_format((float)($cart['subtotal'] ?? 0), 2) . ".";
+            }
+        } catch (\Throwable $e) {}
+
+        try {
+            $last = $this->state->getLastResolvedTechnicalProduct($tenantId, $conversationId);
+            if ($last && !empty($last['name'])) {
+                $parts[] = "Último producto consultado: " . $last['name']
+                    . (!empty($last['sku']) ? " (SKU " . $last['sku'] . ")" : "") . ".";
+            }
+        } catch (\Throwable $e) {}
+
+        if (empty($parts)) return '';
+
+        return "\n\n=== MEMORIA DE LA CONVERSACIÓN (mantén el hilo) ===\n"
+            . implode("\n", $parts)
+            . "\nCuando el cliente diga 'ese', 'el mismo', 'ese modelo' o similar, se refiere a lo último hablado. "
+            . "No vuelvas a preguntar datos que ya están arriba o en el historial.\n";
     }
 
     /** Encola la foto del producto (por SKU) para que el gateway la envíe junto a la respuesta. */

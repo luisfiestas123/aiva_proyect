@@ -726,6 +726,7 @@ class TenantBrainController extends Controller
                     'catalog_link' => $brainResA['catalog_link'] ?? '',
                     'history' => $historyA,
                     'user_message' => $messageText,
+                    'customer_name' => $customerName ?? '',
                     'ai_cfg' => $aiCfgA,
                 ]);
                 if ($agentRes && !empty($agentRes['reply_text'])) {
