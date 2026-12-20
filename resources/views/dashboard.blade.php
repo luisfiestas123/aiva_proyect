@@ -380,54 +380,36 @@
                 if (Array.isArray(attachments) && attachments.length > 0) {
                     mediaHtml = attachments.map(att => {
                         const imgUrl = att.display_url || att.url;
-                        const caption = att.caption || 'Carta / Menú del Negocio';
+                        const caption = att.caption || 'Imagen';
                         return `
-                            <div class="my-2 max-w-xs sm:max-w-md">
-                                <div onclick="openVoucherLightbox('${imgUrl}')" class="cursor-pointer group relative overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-900/90 shadow-md">
-                                    <img src="${imgUrl}" class="max-h-[320px] w-auto mx-auto object-contain group-hover:scale-[1.01] transition duration-200 p-1 rounded-xl" alt="${caption}">
-                                    <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center backdrop-blur-[2px]">
-                                        <span class="px-3 py-1.5 bg-blue-600 text-white text-[11px] font-extrabold rounded-lg shadow-xl flex items-center space-x-1.5">
-                                            <span>🔍 Ampliar Imagen HD</span>
-                                        </span>
-                                    </div>
-                                </div>
-                                <div class="px-2.5 py-1.5 text-[11px] font-bold bg-slate-900 text-slate-200 flex items-center justify-between rounded-b-xl border-t border-slate-800">
-                                    <span class="truncate">📄 ${caption}</span>
-                                </div>
+                            <div class="my-2 max-w-sm">
+                                <img src="${imgUrl}" onclick="window.open('${imgUrl}','_blank')" class="w-auto max-h-[420px] rounded-xl border border-slate-300 dark:border-slate-700 cursor-zoom-in bg-white" alt="${caption}" title="Clic para ver el original">
+                                <a href="${imgUrl}" target="_blank" class="inline-block mt-1 text-[11px] text-blue-400 hover:underline">Abrir original ↗</a>
                             </div>
                         `;
                     }).join('');
                 } else if (mediaUrl) {
                     mediaHtml = `
-                        <div class="my-2.5 max-w-xs sm:max-w-md">
-                            <div onclick="openVoucherLightbox('${mediaUrl}')" class="cursor-pointer group relative overflow-hidden rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-900/90 shadow-md">
-                                <img src="${mediaUrl}" class="max-h-[380px] w-auto mx-auto object-contain group-hover:scale-[1.01] transition duration-200 p-1.5 rounded-2xl" alt="Comprobante Adjunto">
-                                <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center backdrop-blur-[2px]">
-                                    <span class="px-4 py-2 bg-blue-600 text-white text-xs font-extrabold rounded-xl shadow-xl flex items-center space-x-1.5">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7"/></svg>
-                                        <span>Ampliar Comprobante HD</span>
-                                    </span>
-                                </div>
-                            </div>
-                            <div onclick="openVoucherLightbox('${mediaUrl}')" class="cursor-pointer px-3 py-2 text-xs font-bold bg-slate-900 text-white flex items-center justify-between rounded-b-2xl border-t border-slate-800 hover:bg-slate-800 transition">
-                                <span class="flex items-center space-x-1.5 text-slate-200">
-                                    <span>🧾 Comprobante Adjunto</span>
-                                </span>
-                                <span class="text-blue-400 font-extrabold flex items-center space-x-1 hover:underline">
-                                    <span>Ver en HD legible</span>
-                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
-                                </span>
-                            </div>
+                        <div class="my-2 max-w-sm">
+                            <img src="${mediaUrl}" onclick="window.open('${mediaUrl}','_blank')" class="w-auto max-h-[460px] rounded-xl border border-slate-300 dark:border-slate-700 cursor-zoom-in bg-white" alt="Imagen del cliente" title="Clic para ver el original">
+                            <a href="${mediaUrl}" target="_blank" class="inline-block mt-1 text-[11px] text-blue-400 hover:underline">Abrir original ↗</a>
                         </div>
                     `;
                 }
 
                 let badgeHtml = '';
                 if (voucher) {
+                    const rows = [];
+                    if (voucher.provider) rows.push(`<div><span class="opacity-70">Proveedor:</span> <b>${voucher.provider}</b></div>`);
+                    if (voucher.amount !== null && voucher.amount !== undefined && voucher.amount !== '') rows.push(`<div><span class="opacity-70">Monto:</span> <b>S/ ${voucher.amount}</b></div>`);
+                    if (voucher.operation_number) rows.push(`<div><span class="opacity-70">N° operación:</span> <b>${voucher.operation_number}</b></div>`);
+                    if (voucher.recipient_name) rows.push(`<div><span class="opacity-70">Destinatario:</span> <b>${voucher.recipient_name}</b></div>`);
+                    if (voucher.recipient_phone) rows.push(`<div><span class="opacity-70">N° destino:</span> <b>${voucher.recipient_phone}</b></div>`);
+                    const detail = rows.length ? `<div class="mt-1 grid grid-cols-1 gap-0.5 text-[10px] text-slate-200">${rows.join('')}</div>` : '';
                     if (voucher.is_valid) {
-                        badgeHtml = `<div class="mt-1 px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-extrabold text-[10px]">✅ Comprobante Válido ${voucher.amount ? 'S/ ' + voucher.amount : ''} ${voucher.operation_number ? '(N° ' + voucher.operation_number + ')' : ''}</div>`;
+                        badgeHtml = `<div class="mt-1.5 p-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30"><div class="font-extrabold text-[11px] text-emerald-300">✅ Comprobante válido</div>${detail}</div>`;
                     } else {
-                        badgeHtml = `<div class="mt-1 px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 font-extrabold text-[10px]">❌ Comprobante Rechazado (${voucher.rejection_reason || 'Formato no válido'})</div>`;
+                        badgeHtml = `<div class="mt-1.5 p-2 rounded-lg bg-rose-500/15 border border-rose-500/30"><div class="font-extrabold text-[11px] text-rose-300">❌ Comprobante rechazado</div><div class="text-[10px] text-rose-200 mt-0.5">${voucher.rejection_reason || 'Formato no válido'}</div>${detail}</div>`;
                     }
                 }
 

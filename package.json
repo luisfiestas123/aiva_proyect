@@ -5,7 +5,8 @@
         "dev": "vite",
         "build": "vite build",
         "start:gateway": "node whatsapp-qr-gateway/server.js",
-        "start:qr": "node whatsapp-qr-gateway/server.js"
+        "start:qr": "node whatsapp-qr-gateway/server.js",
+        "start:gateway:multi": "node whatsapp-qr-gateway/server-multi.js"
     },
     "devDependencies": {
         "@inertiajs/vue3": "^1.0.0",

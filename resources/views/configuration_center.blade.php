@@ -125,12 +125,14 @@
                     const wrap=()=>document.getElementById('wa-qr-wrap');
                     const canvas=()=>document.getElementById('wa-qr-canvas');
                     let lastQr=null;
+                    const WA_TENANT='{{ $tenantId ?? "" }}';
+                    const waQs = WA_TENANT ? ('?tenant='+encodeURIComponent(WA_TENANT)) : '';
                     function setBadge(t,cls){ const b=badge(); if(b){ b.textContent=t; b.className='px-2 py-0.5 rounded-md text-[10px] font-extrabold '+cls; } }
                     function offline(msg){ setBadge('🔴 GATEWAY APAGADO','bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400'); if(txt()) txt().textContent=msg||'No se pudo contactar el gateway. Verifica que esté corriendo (npm run start:gateway).'; if(wrap()) wrap().classList.add('hidden'); lastQr=null; }
                     async function pollWa(){
                         if(!badge()) return;
                         try{
-                            const res=await fetch('/api/v1/messaging/gateway/qr',{cache:'no-store'});
+                            const res=await fetch('/api/v1/messaging/gateway/qr'+waQs,{cache:'no-store'});
                             const d=await res.json();
                             if(!d || d.status!=='SUCCESS'){ offline(d && d.message); return; }
                             if(d.connected){
@@ -152,7 +154,7 @@
                     window.relinkWhatsapp=async function(){
                         if(typeof showToast==='function') showToast('Reiniciando sesión de WhatsApp…');
                         try{
-                            const res=await fetch('/api/v1/messaging/gateway/relink',{method:'POST'});
+                            const res=await fetch('/api/v1/messaging/gateway/relink'+waQs,{method:'POST'});
                             const d=await res.json();
                             if(typeof showToast==='function') showToast(d.message||'Solicitud enviada.', d.status!=='SUCCESS');
                         }catch(e){ if(typeof showToast==='function') showToast('No se pudo contactar el gateway.', true); }

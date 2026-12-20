@@ -19,7 +19,9 @@ class GatewayBridgeController extends Controller
     /** Estado de la sesión y QR actual del gateway. */
     public function qr(Request $request)
     {
-        $ch = curl_init($this->base() . '/qr');
+        $tenant = $request->query('tenant', $request->input('tenant'));
+        $url = $this->base() . '/qr' . (($tenant !== null && $tenant !== '') ? ('?tenant=' . urlencode((string)$tenant)) : '');
+        $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 3,
@@ -47,7 +49,9 @@ class GatewayBridgeController extends Controller
     public function relink(Request $request)
     {
         $secret = (string)config('aiva.gateway.secret', '');
-        $ch = curl_init($this->base() . '/relink');
+        $tenant = $request->query('tenant', $request->input('tenant'));
+        $url = $this->base() . '/relink' . (($tenant !== null && $tenant !== '') ? ('?tenant=' . urlencode((string)$tenant)) : '');
+        $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST => true,

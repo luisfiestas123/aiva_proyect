@@ -630,7 +630,34 @@ class TenantBrainController extends Controller
             /** @var \App\Modules\Multimodal\Runtime\DTOs\StructuredVisualEvidenceDTO $evidence */
             $evidence = $runtimeResponse['evidence'];
             $reconciliation = $runtimeResponse['reconciliation'];
-            $replyText = $reconciliation['message'] ?? 'Hemos recibido tu imagen.';
+            // Priorizar el resultado REAL de la lectura del comprobante (visión IA) para la respuesta
+            // al cliente, en lugar del mensaje técnico interno del router multimodal.
+            $replyText = null;
+            if (is_array($voucherResult)) {
+                if (!empty($voucherResult['is_valid'])) {
+                    $amt = (isset($voucherResult['amount']) && $voucherResult['amount'] !== null)
+                        ? ('S/ ' . number_format((float)$voucherResult['amount'], 2)) : '';
+                    $op = !empty($voucherResult['operation_number']) ? (' (N° ' . $voucherResult['operation_number'] . ')') : '';
+                    $replyText = trim('✅ ¡Pago verificado! Recibimos tu comprobante'
+                        . ($amt !== '' ? " por {$amt}" : '') . $op
+                        . '. Estamos procesando tu pedido. ¡Gracias por tu compra! 🎉');
+                } else {
+                    $reason = $voucherResult['rejection_reason'] ?? 'No pude leer con claridad los datos del comprobante.';
+                    $replyText = "⚠️ No pude validar tu comprobante: {$reason}\n\nPor favor, envía una captura clara donde se vean el monto, el número de operación y el destinatario.";
+                }
+            }
+            if (empty($replyText)) {
+                $reconMsg = $reconciliation['message'] ?? null;
+                // Nunca exponer mensajes técnicos internos del router al cliente.
+                if (empty($reconMsg)
+                    || str_contains($reconMsg, 'sin adaptador de dominio')
+                    || str_contains($reconMsg, 'estructurada')
+                    || str_contains($reconMsg, 'UNROUTED')) {
+                    $replyText = 'Recibí tu imagen 📎. ¿En qué puedo ayudarte con tu pedido?';
+                } else {
+                    $replyText = $reconMsg;
+                }
+            }
 
             // P3.13: La coordinación comercial delega el resultado de P2.11 a Orders Application
             $activeOrderId = $canonicalContext['order']['id'] ?? null;
@@ -675,9 +702,64 @@ class TenantBrainController extends Controller
         }
 
         // Formatear JID exacto para el Gateway de WhatsApp
-        $formattedJid = str_contains($customerPhone, '@') 
-            ? $customerPhone 
+        $formattedJid = str_contains($customerPhone, '@')
+            ? $customerPhone
             : (strlen($cleanPhone) >= 14 ? $cleanPhone . '@lid' : $cleanPhone . '@s.whatsapp.net');
+
+        // ====================================================================
+        // (A) AGENTE CONVERSACIONAL CON HERRAMIENTAS — VÍA PRINCIPAL
+        // El LLM conduce la conversación y la selección de producto consultando
+        // el catálogo REAL (buscar_productos) y gestionando el carrito
+        // (agregar_al_carrito / ver_carrito). Si está deshabilitado (AIVA_AGENT_MODE=0),
+        // no hay llave, o falla, continúa el flujo determinístico de abajo como respaldo.
+        // ====================================================================
+        if (empty($mediaBase64) && env('AIVA_AGENT_MODE', '1') !== '0') {
+            try {
+                $brainResA = $this->getBrainContext($request)->getData(true);
+                $historyA = $this->conversationDomainService->getMessagesForConversation($tenantId, $conversation->id);
+                $aiCfgA = \App\Modules\AI\Services\TenantAiConfigResolver::resolve((int) $tenantId);
+                $agent = new \App\Modules\Messaging\Services\ConversationalAgentService();
+                $agentRes = $agent->handle([
+                    'tenant_id' => $tenantId,
+                    'conversation_id' => (string) $conversation->id,
+                    'system_prompt' => $brainResA['system_prompt'] ?? '',
+                    'catalog_link' => $brainResA['catalog_link'] ?? '',
+                    'history' => $historyA,
+                    'user_message' => $messageText,
+                    'ai_cfg' => $aiCfgA,
+                ]);
+                if ($agentRes && !empty($agentRes['reply_text'])) {
+                    $agentReply = $agentRes['reply_text'];
+                    $this->conversationDomainService->recordMessage($tenantId, $conversation->id, 'AI', $agentReply, [
+                        'provider' => 'agent',
+                        'model' => $agentRes['used_model'] ?? 'agent',
+                        'did_add' => $agentRes['did_add'] ?? false,
+                    ]);
+                    try {
+                        $outgoingDTO = new \App\Modules\Messaging\DTOs\OutgoingWhatsAppMessageDTO(
+                            tenantId: $tenantId, recipientPhone: $customerPhone, content: $agentReply, type: 'TEXT'
+                        );
+                        (new \App\Modules\Messaging\Providers\MetaWhatsAppClient())->sendMessage($outgoingDTO);
+                    } catch (\Throwable $e) {}
+                    $latencyMs = (int) round((microtime(true) - $startTime) * 1000);
+                    return response()->json([
+                        'status' => 'SUCCESS',
+                        'tenant_id' => $tenantId,
+                        'conversation_id' => $conversation->id,
+                        'phone' => $cleanPhone,
+                        'jid' => $formattedJid,
+                        'reply_text' => $agentReply,
+                        'intent' => 'AGENT',
+                        'attachments' => [],
+                        'media_url' => null,
+                        'latency_ms' => $latencyMs,
+                        'model' => 'aiva-conversational-agent',
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::error('Agent path error: ' . $e->getMessage());
+            }
+        }
 
         // 3. ORQUESTACIÓN CONVERSACIONAL Y ARBITRAJE DE RESPUESTAS (V3 DEFINITIVA)
         $intentResolver = new \App\Modules\Messaging\Services\IntentResolverService();
@@ -688,6 +770,35 @@ class TenantBrainController extends Controller
 
         $resolvedIntent = $candidateSet['intent_details']['intent'] ?? 'GENERAL_QUERY';
         $detectedCategory = $candidateSet['intent_details']['category'] ?? null;
+
+        // ====================================================================
+        // GUARD ANTI-BUCLE / CONVERSACIÓN NATURAL
+        // Si el cliente hace una PREGUNTA, se QUEJA, SALUDA o pregunta por el
+        // NEGOCIO, no debemos empujarlo al flujo determinístico de pedido (que
+        // repite la misma aclaración). Limpiamos cualquier aclaración pendiente
+        // y dejamos que el LLM responda con naturalidad (cae al final del método,
+        // con el catálogo completo en el prompt del sistema).
+        // ====================================================================
+        $smGuard = new \App\Modules\Messaging\Services\ConversationStateManager();
+        $pendingClarGuard = $smGuard->getValidTechnicalClarification($tenantId, (string)$conversation->id);
+        $msgLcGuard = mb_strtolower(trim($messageText));
+        $gIsQuestion = (bool)preg_match('/[?¿]|\b(qu[eé]|cu[aá]l|cu[aá]les|c[oó]mo|por\s*qu[eé]|qui[eé]n|empresa|negocio|d[oó]nde|cu[aá]nto|cu[aá]nta|se\s+dedica|a\s+qu[eé]\s+se)\b/u', $msgLcGuard);
+        $gIsComplaint = (bool)preg_match('/\b(ya\s+(le|te)\s+dije|ya\s+dije|gracias\s+por\s+nada|p[eé]sim|no\s+le\s+he|no\s+te\s+he|ninguno\s+de\s+esos|para\s+ninguno|no\s+es\s+eso|no\s+sirve|horrible|he\s+sido\s+claro|le\s+pregunt)\b/u', $msgLcGuard);
+        $gIsGreeting = (bool)preg_match('/^(hola|buenas|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|hey|qu[eé]\s+tal|saludos)\b/u', $msgLcGuard);
+        $gHasOrderVerb = (bool)preg_match('/\b(quiero|necesito|dame|deme|ag[rr]ega|agr[eé]game|comprar|compro|pedir|pido|ll[eé]vame|a[ñn]ad|añade|cotiza|cotizar)\b/u', $msgLcGuard);
+
+        if (($gIsQuestion || $gIsComplaint || $gIsGreeting) && !$gHasOrderVerb) {
+            if ($pendingClarGuard) {
+                $smGuard->clearPendingTechnicalClarification($tenantId, (string)$conversation->id);
+            }
+            // Forzar camino conversacional (ninguna rama determinística coincide -> LLM).
+            $plan['primary_action'] = 'LLM_CONVERSATION';
+            if ($resolvedIntent === 'ADD_TO_CART' || $resolvedIntent === 'ORDER_INTENT') {
+                $resolvedIntent = 'GENERAL_QUERY';
+            }
+        }
+        // Guardamos el prompt de aclaración previo para evitar repetirlo idéntico (anti-bucle duro).
+        $previousClarPrompt = is_array($pendingClarGuard) ? ($pendingClarGuard['disambiguation_prompt'] ?? null) : null;
 
         // Comprobar historial previo de la conversación para AG-38 (Bienvenida Única)
         $historyMessages = $this->conversationDomainService->getMessagesForConversation($tenantId, $conversation->id);
@@ -1034,6 +1145,40 @@ class TenantBrainController extends Controller
                 // Caso F2: AMBIGUOUS (Falta lado, color o versión) -> Desambiguación interactiva
                 if ($lastTechResult->status === 'AMBIGUOUS') {
                     $disambigPrompt = $lastTechResult->reason ?? "¿Podrías detallar las opciones requeridas?";
+                    // Anti-bucle duro: si volveríamos a preguntar EXACTAMENTE lo mismo que ya
+                    // preguntamos, significa que la respuesta del cliente no encajó. En vez de
+                    // repetir, cambiamos el mensaje, pedimos marca/modelo en sus palabras u
+                    // ofrecemos un asesor, y limpiamos la aclaración para no quedar en bucle.
+                    if (!empty($previousClarPrompt) && trim($previousClarPrompt) === trim($disambigPrompt)) {
+                        $stateManager->clearPendingTechnicalClarification($tenantId, (string)$conversation->id);
+                        $disambigPrompt = "Disculpa, no logro identificar con certeza el modelo exacto que necesitas. "
+                            . "¿Me confirmas la marca y el modelo de tu moto tal cual (por ejemplo: Honda CB190R 2019)? "
+                            . "Si prefieres, puedo derivarte con un asesor para ayudarte mejor. 🙌";
+                        $this->conversationDomainService->recordMessage(
+                            $tenantId, $conversation->id, 'AI', $disambigPrompt,
+                            ['intent' => 'ADD_TO_CART', 'status' => 'AMBIGUOUS_LOOP_BROKEN']
+                        );
+                        try {
+                            $outgoingDTO = new \App\Modules\Messaging\DTOs\OutgoingWhatsAppMessageDTO(
+                                tenantId: $tenantId, recipientPhone: $customerPhone, content: $disambigPrompt, type: 'TEXT'
+                            );
+                            (new \App\Modules\Messaging\Providers\MetaWhatsAppClient())->sendMessage($outgoingDTO);
+                        } catch (\Throwable $e) {}
+                        $latencyMs = (int)round((microtime(true) - $startTime) * 1000);
+                        return response()->json([
+                            'status' => 'SUCCESS',
+                            'tenant_id' => $tenantId,
+                            'conversation_id' => $conversation->id,
+                            'phone' => $cleanPhone,
+                            'jid' => $formattedJid,
+                            'reply_text' => $disambigPrompt,
+                            'intent' => 'ADD_TO_CART',
+                            'resolution_status' => 'AMBIGUOUS_LOOP_BROKEN',
+                            'attachments' => [],
+                            'latency_ms' => $latencyMs,
+                            'model' => 'aiva-anti-loop-clarifier',
+                        ]);
+                    }
                     $stateManager->setPendingTechnicalClarification($tenantId, (string)$conversation->id, [
                         'status' => 'AMBIGUOUS',
                         'entities' => $lastTechResult->additionalData['normalized_entities'] ?? [],
