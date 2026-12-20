@@ -109,6 +109,7 @@
                     </div>
                     <p id="wa-status-text" class="text-slate-500 dark:text-slate-400">Comprobando el estado del gateway…</p>
                     <div id="wa-qr-wrap" class="hidden flex-col items-center gap-2 py-3">
+                        <img id="wa-qr-img" class="hidden rounded-lg bg-white p-2" width="240" height="240" alt="Código QR">
                         <canvas id="wa-qr-canvas" class="rounded-lg bg-white p-2"></canvas>
                         <p class="text-[11px] text-slate-500 dark:text-slate-400 text-center">Abre WhatsApp → Dispositivos vinculados → Vincular, y escanea este código.</p>
                     </div>
@@ -124,6 +125,7 @@
                     const txt=()=>document.getElementById('wa-status-text');
                     const wrap=()=>document.getElementById('wa-qr-wrap');
                     const canvas=()=>document.getElementById('wa-qr-canvas');
+                    const qrImg=()=>document.getElementById('wa-qr-img');
                     let lastQr=null;
                     const WA_TENANT='{{ $tenantId ?? "" }}';
                     const waQs = WA_TENANT ? ('?tenant='+encodeURIComponent(WA_TENANT)) : '';
@@ -143,7 +145,14 @@
                                 setBadge('🟡 ESPERANDO QR','bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400');
                                 txt().textContent='Escanea el código con el número que quieres vincular.';
                                 wrap().classList.remove('hidden'); wrap().classList.add('flex');
-                                if(d.qr!==lastQr && window.QRCode){ lastQr=d.qr; window.QRCode.toCanvas(canvas(), d.qr, {width:220, margin:1}, function(){}); }
+                                if(d.qr_image){
+                                    // Imagen generada por el gateway (sin depender de CDN).
+                                    qrImg().src=d.qr_image; qrImg().classList.remove('hidden'); canvas().classList.add('hidden');
+                                    lastQr=d.qr;
+                                } else if(d.qr!==lastQr && window.QRCode){
+                                    lastQr=d.qr; qrImg().classList.add('hidden'); canvas().classList.remove('hidden');
+                                    window.QRCode.toCanvas(canvas(), d.qr, {width:220, margin:1}, function(){});
+                                }
                             } else {
                                 setBadge('⏳ INICIANDO','bg-slate-100 dark:bg-slate-800 text-slate-500');
                                 txt().textContent= d.relinking ? 'Reiniciando sesión… espera el nuevo QR.' : 'El gateway está iniciando. Espera unos segundos…';

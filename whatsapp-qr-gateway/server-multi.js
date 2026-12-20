@@ -457,7 +457,21 @@ async function safeSendMessage(session, targetJid, text) {
 
     throw new Error(`No se pudo enviar el mensaje a WhatsApp tras 3 reintentos resilientes.`);}
 
-const server = http.createServer((req, res) => {
+// Generación de imagen de QR (data URL) para la plataforma sin depender de un CDN.
+let _QRCodeLib = undefined;
+async function makeQrDataUrl(text) {
+    if (!text) return null;
+    try {
+        if (_QRCodeLib === undefined) {
+            try { _QRCodeLib = (await import('qrcode')).default; }
+            catch (e) { _QRCodeLib = null; console.warn('⚠️ paquete "qrcode" no instalado; ejecuta: npm i qrcode'); }
+        }
+        if (_QRCodeLib) return await _QRCodeLib.toDataURL(text, { width: 280, margin: 1 });
+    } catch (e) { console.warn('⚠️ error generando imagen QR:', e.message); }
+    return null;
+}
+
+const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -470,12 +484,15 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET' && (pathname === '/qr' || pathname === '/status')) {
         const { clientId, tenantId } = idsFromTenant(tenantParam);
         const session = getSession(clientId, tenantId);
+        const qrText = session.ready ? null : session.qr;
+        const qrImage = qrText ? await makeQrDataUrl(qrText) : null;
         res.writeHead(200, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({
             status: 'SUCCESS',
             connected: session.ready,
             phone: session.phone,
-            qr: session.ready ? null : session.qr,
+            qr: qrText,
+            qr_image: qrImage,
             relinking: session.relinking,
             session: clientId,
             tenant_id: tenantId,

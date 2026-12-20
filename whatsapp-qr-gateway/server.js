@@ -409,7 +409,21 @@ client.on('message', async (msg) => {
 });
 
 // SERVIDOR HTTP PARA DESPACHO DE MENSAJES SALIENTES DEL ASESOR HUMANO (DASHBOARD)
-const server = http.createServer((req, res) => {
+// Generación de imagen de QR (data URL) para mostrarla en la plataforma sin depender de un CDN.
+let _QRCodeLib = undefined;
+async function makeQrDataUrl(text) {
+    if (!text) return null;
+    try {
+        if (_QRCodeLib === undefined) {
+            try { _QRCodeLib = (await import('qrcode')).default; }
+            catch (e) { _QRCodeLib = null; console.warn('⚠️ paquete "qrcode" no instalado; el panel usará el texto QR. Ejecuta: npm i qrcode'); }
+        }
+        if (_QRCodeLib) return await _QRCodeLib.toDataURL(text, { width: 280, margin: 1 });
+    } catch (e) { console.warn('⚠️ error generando imagen QR:', e.message); }
+    return null;
+}
+
+const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -421,12 +435,15 @@ const server = http.createServer((req, res) => {
 
     // Estado de vinculación y QR actual (consumido por la plataforma vía proxy Laravel).
     if (req.method === 'GET' && (req.url === '/qr' || req.url === '/status' || req.url === '/api/qr')) {
+        const qrText = gwReady ? null : gwQr;
+        const qrImage = qrText ? await makeQrDataUrl(qrText) : null;
         res.writeHead(200, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({
             status: 'SUCCESS',
             connected: gwReady,
             phone: gwPhone,
-            qr: gwReady ? null : gwQr,
+            qr: qrText,
+            qr_image: qrImage,
             relinking: gwRelinking,
             session: sessionArg
         }));
