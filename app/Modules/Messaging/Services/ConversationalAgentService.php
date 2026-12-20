@@ -54,6 +54,8 @@ class ConversationalAgentService
             . "- USA 'buscar_productos' ANTES de afirmar disponibilidad, precio o compatibilidad. NUNCA inventes productos, precios ni modelos.\n"
             . "- Si el cliente pide algo que NO aparece en el catálogo, díselo con claridad y ofrece lo que SÍ hay.\n"
             . "- Para agregar algo al pedido usa 'agregar_al_carrito' con el SKU exacto del producto encontrado.\n"
+            . "- Cuando el cliente pida una FOTO o IMAGEN de un producto, LLAMA a 'enviar_foto_producto' con el SKU exacto (NO digas que no puedes enviar imágenes; sí puedes). Si devuelve que no hay imagen, dilo con naturalidad y ofrece el catálogo.\n"
+            . "- NUNCA escribas marcadores de imagen como '[Imagen de referencia]' ni '[Foto del producto]'.\n"
             . "- Usa 'ver_carrito' si el cliente pregunta por su pedido o el total.\n"
             . ($catalogLink !== '' ? "- Enlace del catálogo virtual: {$catalogLink} (compártelo si lo piden).\n" : '')
             . "- Responde natural, cercano y breve, como un vendedor humano por WhatsApp. No repitas preguntas ya respondidas.\n";
@@ -101,6 +103,10 @@ class ConversationalAgentService
                 if (empty($toolCalls)) {
                     $reply = trim((string)($choice['content'] ?? ''));
                     if ($reply === '') return null;
+                    // Limpieza defensiva: eliminar marcadores de imagen simulados.
+                    $reply = preg_replace('/\[\s*(?:imagen|img|image|foto|photo|picture)\b[^\]]*\]/iu', '', $reply);
+                    $reply = trim(preg_replace('/[ \t]{2,}/', ' ', $reply));
+                    if ($reply === '') $reply = '¿Te ayudo con algo más?';
                     return [
                         'reply_text' => $reply,
                         'used_model' => $usedModel,
