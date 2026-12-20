@@ -242,26 +242,36 @@ client.on('message', async (msg) => {
         let hasMedia = false;
         let mediaBase64 = null;
 
-        // Descarga ultra-resiliente de imágenes HD con reintentos para HD real
+        // Descarga ultra-resiliente de imágenes: se queda SIEMPRE con la MEJOR (más grande).
+        // La miniatura embebida solo se usa si no se obtuvo ninguna imagen real (evita el borroso).
         if (msg.hasMedia || msg.type === 'image' || msg.type === 'sticker') {
             console.log(`📥 Procesando descarga de imagen HD/comprobante de ${msg.from}...`);
 
-            for (let attempt = 1; attempt <= 5; attempt++) {
+            const HD_GOOD = 60000; // ~45KB binarios: claramente HD -> aceptar y salir
+            const HD_MIN  = 8000;  // mínimo para considerarla imagen real (no miniatura)
+            let bestData = null;
+            let bestLen = 0;
+            let bestMime = 'image/jpeg';
+            const consider = (data, mime) => {
+                if (data && typeof data === 'string' && data.length > bestLen) {
+                    bestData = data; bestLen = data.length; if (mime) bestMime = mime;
+                }
+            };
+
+            for (let attempt = 1; attempt <= 6; attempt++) {
                 try {
-                    // Esperar brevemente a que WhatsApp complete la recepción de datos CDN
-                    await new Promise(r => setTimeout(r, attempt === 1 ? 600 : 1200));
+                    // Esperar a que WhatsApp complete la recepción de datos CDN (más tiempo en reintentos).
+                    await new Promise(r => setTimeout(r, attempt === 1 ? 700 : 1300));
 
-                    // 1. Método Estándar de whatsapp-web.js
+                    // 1. Método estándar de whatsapp-web.js
                     let media = await msg.downloadMedia().catch(() => null);
-
-                    // 2. Si la imagen descargada es de alta resolución (> 10 KB), la aceptamos inmediatamente
-                    if (media && media.data && media.data.length > 10000) {
-                        mediaBase64 = media.data;
-                        console.log(`📸 ¡ÉXITO TOTAL HD! Imagen HD capturada de ${msg.from} en intento ${attempt} (${media.mimetype || 'image/jpeg'}, ${media.data.length} bytes)`);
+                    if (media && media.data) consider(media.data, media.mimetype);
+                    if (bestLen >= HD_GOOD) {
+                        console.log(`📸 HD OK (estándar) intento ${attempt}: ${bestLen} bytes`);
                         break;
                     }
 
-                    // 3. Método por Evaluación de Injected Puppeteer Script para descargas HD de cuentas @lid
+                    // 2. Descarga HD vía Puppeteer inyectado (cuentas @lid / CDN lento)
                     const serializedId = msg.id?._serialized || (typeof msg.id === 'string' ? msg.id : null);
                     if (serializedId && client.pupPage) {
                         const raw = await client.pupPage.evaluate(async (msgId) => {
@@ -292,26 +302,28 @@ client.on('message', async (msg) => {
                             return null;
                         }, serializedId).catch(() => null);
 
-                        if (raw && raw.data && raw.data.length > 10000) {
-                            mediaBase64 = raw.data;
-                            console.log(`📸 ¡ÉXITO HD PUPPETEER! Imagen HD capturada de ${msg.from} en intento ${attempt} (${raw.data.length} bytes)`);
+                        if (raw && raw.data) consider(raw.data, raw.mimetype);
+                        if (bestLen >= HD_GOOD) {
+                            console.log(`📸 HD OK (puppeteer) intento ${attempt}: ${bestLen} bytes`);
                             break;
-                        } else if (raw && raw.data && !mediaBase64) {
-                            mediaBase64 = raw.data;
                         }
                     }
-
-                    // 4. Si aún no tenemos mediaBase64 al último intento, usar fallback embebido
-                    if (attempt === 5 && !mediaBase64 && msg._data && msg._data.body && msg._data.body.length > 50) {
-                        mediaBase64 = msg._data.body;
-                        console.log(`⚠️ Imagen Thumbnail asignada como fallback final de ${msg.from} (${mediaBase64.length} bytes)`);
-                    }
                 } catch (err) {
-                    console.log(`⚠️ Intento ${attempt}/5 sin datos de imagen HD para ${msg.from}.`);
+                    console.log(`⚠️ Intento ${attempt}/6 sin datos de imagen HD para ${msg.from}.`);
                 }
             }
-        }
 
+            if (bestLen >= HD_MIN) {
+                mediaBase64 = bestData;
+                console.log(`✅ Imagen final de ${msg.from}: ${bestLen} bytes (${bestLen >= HD_GOOD ? 'HD' : 'calidad media'}).`);
+            } else if (bestData) {
+                mediaBase64 = bestData;
+                console.log(`⚠️ Solo baja resolución disponible de ${msg.from}: ${bestLen} bytes.`);
+            } else if (msg._data && msg._data.body && msg._data.body.length > 50) {
+                mediaBase64 = msg._data.body;
+                console.log(`⚠️ Miniatura embebida como último recurso de ${msg.from} (${mediaBase64.length} bytes).`);
+            }
+        }
         if (mediaBase64) hasMedia = true;
         if (hasMedia && (!text || !text.trim() || text === '[Imagen Adjunta / Comprobante]')) {
             text = '[Imagen Adjunta / Comprobante]';
